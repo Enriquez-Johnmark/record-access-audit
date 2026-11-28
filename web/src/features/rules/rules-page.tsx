@@ -98,7 +98,7 @@ function RulesForm({ page, canEdit, save }: { page: Rules; canEdit: boolean; sav
           title="Weights"
           description="The queue puts the case whose rules weigh most first."
         >
-          <FieldGroup className="grid gap-4 sm:grid-cols-2">
+          <FieldGroup className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
             {page.rules.map((rule) => (
               <Field key={rule.code}>
                 <FieldLabel htmlFor={`w-${rule.code}`}>{ruleLabel(rule.code)}</FieldLabel>
@@ -108,6 +108,7 @@ function RulesForm({ page, canEdit, save }: { page: Rules; canEdit: boolean; sav
                   inputMode="numeric"
                   min={1}
                   max={20}
+                  className="w-24! tabular-nums"
                   disabled={!canEdit}
                   value={settings.weights[rule.code] ?? ""}
                   onChange={(e) =>
@@ -123,7 +124,7 @@ function RulesForm({ page, canEdit, save }: { page: Rules; canEdit: boolean; sav
           </FieldGroup>
         </Section>
         <Section title="Thresholds">
-          <FieldGroup className="grid gap-4 sm:grid-cols-2">
+          <FieldGroup className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
             {thresholds.map((t) => (
               <Field key={t.key}>
                 <FieldLabel htmlFor={t.key}>
@@ -134,6 +135,7 @@ function RulesForm({ page, canEdit, save }: { page: Rules; canEdit: boolean; sav
                   type="number"
                   inputMode="numeric"
                   min={0}
+                  className="w-28! tabular-nums"
                   disabled={!canEdit}
                   value={settings[t.key] as number}
                   onChange={(e) => setSettings({ ...settings, [t.key]: number(e.target.value) })}
@@ -182,7 +184,7 @@ function RulesForm({ page, canEdit, save }: { page: Rules; canEdit: boolean; sav
         )}
       </form>
       <Section title="Versions">
-        <ul className="flex flex-col gap-1 text-sm">
+        <ul className="flex flex-col gap-1 text-sm tabular-nums">
           {page.versions.map((v) => (
             <li key={v.version}>
               Version {v.version}, {formatDateTime(v.created_at)}, by {v.created_by}
