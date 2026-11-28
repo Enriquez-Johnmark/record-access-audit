@@ -4,6 +4,7 @@ checked; a summary is shown only if it passes every check. A summary never
 touches flags, cases or the queue."""
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, cast
@@ -133,12 +134,18 @@ def _store(
 
 
 def summarise_open(
-    db: Db, clock: Clock, model: Summariser | None, facts: ClinicFacts, actor: str = SYSTEM
+    db: Db,
+    clock: Clock,
+    model: Summariser | None,
+    facts: ClinicFacts,
+    actor: str = SYSTEM,
+    workers: int = 1,
 ) -> dict[str, int]:
     """Summarises every open case whose facts have no summary yet: a new case,
     one whose facts changed, or one whose last answer was unreadable. A blocked
     summary isn't asked for again until the facts change. A model error on one
-    case is recorded and the others go on. With no model, nothing (C3)."""
+    case is recorded and the others go on. With no model, nothing (C3). Up to
+    `workers` answers are asked for at a time; each is stored in turn."""
     if model is None:
         return {}
     rules = current(db, clock)
@@ -150,6 +157,7 @@ def summarise_open(
             " where not exists (select 1 from decisions d where d.case_id = c.id) order by id"
         ).fetchall()
     ]
+    pending: list[tuple[int, list[str], SummaryRequest]] = []
     for case_id in open_ids:
         case_facts_now = _facts(db, facts, rules, case_id)
         request = SummaryRequest.for_facts(case_facts_now, model.model)
@@ -160,9 +168,10 @@ def summarise_open(
             and latest.status != "unreadable"
         ):
             continue
-        try:
-            raw = model.answer(request)
-        except Exception as error:  # a missing recording, an API error or a timeout: no summary this time
+        pending.append((case_id, case_facts_now, request))
+    answers = _answer_all(model, [request for _, _, request in pending], workers)
+    for (case_id, case_facts_now, request), raw in zip(pending, answers, strict=True):
+        if isinstance(raw, Exception):  # a missing recording, an API error or a timeout: no summary this time
             record(
                 db,
                 at=clock.now(),
@@ -170,7 +179,7 @@ def summarise_open(
                 action="summary.failed",
                 subject_type="case",
                 subject_id=str(case_id),
-                details={"model": model.model, "error": type(error).__name__},
+                details={"model": model.model, "error": type(raw).__name__},
             )
             counts["failed"] += 1
             continue
@@ -181,6 +190,21 @@ def summarise_open(
             _store(db, clock, case_id, model.model, request, raw, case_facts_now, case_ids, actor, source)
         ] += 1
     return dict(counts)
+
+
+def _answer_all(model: Summariser, requests: list[SummaryRequest], workers: int) -> list[str | Exception]:
+    """The model's answer to each request, in order, or the error it raised."""
+
+    def ask(request: SummaryRequest) -> str | Exception:
+        try:
+            return model.answer(request)
+        except Exception as error:
+            return error
+
+    if workers <= 1 or len(requests) <= 1:
+        return [ask(request) for request in requests]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(ask, requests))
 
 
 def latest_summary(db: Db, case_id: int) -> StoredSummary | None:
