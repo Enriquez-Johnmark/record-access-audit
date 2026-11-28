@@ -58,7 +58,9 @@ def test_k5_resetting_replaces_the_whole_database_and_never_changes_an_append_on
     demo_clock.at += demo.settings.reset_cooldown
     demo.reset("visitor")
     assert demo.url != old
-    assert databases(db) == {demo.url.rsplit("/", 1)[1]}
+    # Other demos on this server (a developer's own) may have databases too.
+    assert demo.url.rsplit("/", 1)[1] in databases(db)
+    assert old.rsplit("/", 1)[1] not in databases(db)
     fresh = counts(demo.url)
     assert (fresh["cases"], fresh["summarised"], fresh["resets"]) == (21, 21, 1)
     with connect(demo.url) as after:

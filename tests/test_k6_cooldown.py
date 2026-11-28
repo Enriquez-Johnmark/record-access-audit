@@ -38,12 +38,14 @@ def test_k6_the_reset_button_says_when_the_next_reset_is_possible_and_then_logs_
 ) -> None:
     client = demo_api(db_url, demo)
     client.post("/api/demo/enter/privacy-officer")
+    assert client.get("/api/demo").json()["reset"]["possible"] is False
     demo_clock.at += timedelta(minutes=7, seconds=30)
     refused = client.post("/api/demo/reset")
     assert refused.status_code == 429
     assert refused.json()["detail"].endswith("the next reset is possible in 3 minutes.")
     assert client.get("/api/me").status_code == 200
     demo_clock.at += timedelta(minutes=3)
+    assert client.get("/api/demo").json()["reset"]["possible"] is True
     done = client.post("/api/demo/reset")
     assert done.status_code == 204
     assert client.get("/api/me").status_code == 401

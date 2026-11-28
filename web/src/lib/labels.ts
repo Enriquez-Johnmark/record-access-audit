@@ -59,6 +59,7 @@ const actions: Record<string, string> = {
   "rule_set.created": "Rules installed",
   "rule_set.changed": "Rules changed",
   login: "Logged in",
+  "demo.reset": "Demo made afresh",
 }
 
 export function actionLabel(action: string) {

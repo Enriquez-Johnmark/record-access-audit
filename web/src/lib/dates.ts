@@ -31,3 +31,15 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
 export function formatDate(day: string) {
   return dateFormat.format(new Date(`${day}T00:00:00Z`))
 }
+
+const timeFormat = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: CLINIC_TIME_ZONE,
+  timeZoneName: "short",
+})
+
+/** An RFC 3339 moment → "4:27 PM CST", in the clinic's time zone like every other time. */
+export function formatTime(moment: string) {
+  return timeFormat.format(new Date(moment))
+}

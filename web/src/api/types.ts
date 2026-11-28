@@ -66,6 +66,8 @@ export interface StoredSummary {
   summary: { summary: Sentence[]; to_check: Sentence[] } | null
   problems: { check: string; found: string; where: string; why: string }[]
   written_at: string
+  /** Written live by Claude, or Claude's recorded answer for the same facts; null when not known. */
+  source: "live" | "recorded" | null
 }
 
 export interface Decision {
@@ -131,3 +133,22 @@ export interface RunResult {
   new_cases: number
   summaries: Record<string, number>
 }
+
+/** The public live demo (only in demo mode; the API answers 404 otherwise). */
+export interface DemoStatus {
+  accounts: { account: DemoAccount; name: string; role: string }[]
+  /** The last day of the log a fresh demo has read. */
+  log_until: string
+  live: { on: boolean; used: number; limit: number; model: string }
+  reset: {
+    made_at: string
+    next_at: string
+    /** Whether the cooldown since the last reset is over, by the server's clock. */
+    possible: boolean
+    cooldown_minutes: number
+    nightly_hour: number
+    time_zone: string
+  }
+}
+
+export type DemoAccount = "privacy-officer" | "administrator" | "patient"

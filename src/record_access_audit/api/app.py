@@ -474,6 +474,7 @@ def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: boo
             "select given, family from patients where id = %s", (demo_mode.PATIENT,)
         ).fetchone()
         made = demo.current
+        next_at = demo.next_reset_at()
         return {
             "accounts": [
                 {"account": "privacy-officer", "name": demo_mode.OFFICER[1], "role": "Privacy officer"},
@@ -493,7 +494,8 @@ def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: boo
             },
             "reset": {
                 "made_at": made.created_at,
-                "next_at": demo.next_reset_at(),
+                "next_at": next_at,
+                "possible": next_at is None or clock.now() >= next_at,
                 "cooldown_minutes": int(demo.settings.reset_cooldown.total_seconds() // 60),
                 "nightly_hour": demo.settings.nightly_hour,
                 "time_zone": CLINIC_TIME_ZONE,

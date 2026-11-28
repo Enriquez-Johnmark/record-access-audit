@@ -19,3 +19,7 @@ export const reportKeys = {
 export const ruleKeys = {
   current: () => ["rules"] as const,
 }
+
+export const demoKeys = {
+  status: () => ["demo"] as const,
+}
