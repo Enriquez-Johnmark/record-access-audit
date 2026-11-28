@@ -74,11 +74,11 @@ export function ReportPage() {
                   <TableBody>
                     {report.data.looks.map((look, n) => (
                       <TableRow key={`${look.at}-${n}`}>
-                        <TableCell className="whitespace-nowrap tabular-nums">
+                        <TableCell className="whitespace-normal tabular-nums sm:whitespace-nowrap">
                           {formatDateTime(look.at)}
                         </TableCell>
-                        <TableCell>{look.role}</TableCell>
-                        <TableCell>{look.department}</TableCell>
+                        <TableCell className="whitespace-normal">{look.role}</TableCell>
+                        <TableCell className="whitespace-normal">{look.department}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
