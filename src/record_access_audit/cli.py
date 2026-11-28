@@ -4,17 +4,19 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from record_access_audit import evidence
 from record_access_audit.api.app import AppConfig, create_app
 from record_access_audit.audit_run import fetch_and_run
 from record_access_audit.clock import SystemClock
+from record_access_audit.demo import Demo, DemoConfigError, DemoSettings, mail_target
 from record_access_audit.fhir.client import FhirServer
 from record_access_audit.fhir.reader import facts_from_json
 from record_access_audit.made_up.generate import generate
 from record_access_audit.made_up.load import load
-from record_access_audit.mail import MailpitMailer
+from record_access_audit.mail import Mailer, MailpitMailer
 from record_access_audit.model.client import (
     OWNER_KEY,
     ClaudeSummariser,
@@ -27,6 +29,7 @@ from record_access_audit.people import add_user
 from record_access_audit.store.db import connect, database_url, migrate
 from record_access_audit.summaries import summarise_open
 
+LIVE_TIMEOUT_SECONDS = 30
 # The clinic facts with no FHIR home, found from the package so any directory works.
 FACTS_FILE = Path(__file__).resolve().parents[2] / "demo" / "clinic.json"
 
@@ -46,9 +49,46 @@ def serve(recorded: bool) -> None:
         facts=facts_from_json(json.loads(FACTS_FILE.read_text())),
         fhir_url=_fhir_url(None),
     )
-    mailer = MailpitMailer(os.environ.get("MAILPIT_URL", "http://127.0.0.1:8025"))
-    app = create_app(config, mailer=mailer, model=choose_model(recorded, record=False))
+    if demo_mode_on(os.environ):
+        mailer = demo_mailer(os.environ)  # checked before anything starts (K3)
+        demo = open_demo(config, recorded)
+        app = create_app(config, mailer=mailer, demo=demo)
+    else:
+        mailer = MailpitMailer(os.environ.get("MAILPIT_URL", "http://127.0.0.1:8025"))
+        app = create_app(config, mailer=mailer, model=choose_model(recorded, record=False))
     uvicorn.run(app, host=host, port=int(port), log_level="warning")
+
+
+def demo_mode_on(env: Mapping[str, str]) -> bool:
+    return env.get("DEMO_MODE", "").strip() == "1"
+
+
+def demo_mailer(env: Mapping[str, str]) -> Mailer | None:
+    """The demo's mailer: a Mailpit on this computer, or none; anything else stops the server (K3)."""
+    try:
+        target = mail_target(env.get("MAILPIT_URL"))
+    except DemoConfigError as error:
+        raise SystemExit(str(error)) from None
+    return MailpitMailer(target) if target else None
+
+
+def open_demo(config: AppConfig, recorded: bool) -> Demo:
+    """The live demo, opened on its current database (made now if there is none)."""
+    try:
+        settings = DemoSettings.from_env(os.environ)
+    except DemoConfigError as error:
+        raise SystemExit(str(error)) from None
+    key = os.environ.get(OWNER_KEY)
+    live: Summariser | None = None
+    if key and not recorded:
+        import anthropic
+
+        # A slow answer gives way to the recorded one rather than holding up a page.
+        client = anthropic.Anthropic(api_key=key, timeout=LIVE_TIMEOUT_SECONDS, max_retries=1)
+        live = ClaudeSummariser(key, MODEL, client=client)
+    demo = Demo(database_url(), settings, SystemClock(), FhirServer(config.fhir_url), config.facts, live)
+    demo.open()
+    return demo
 
 
 def choose_model(recorded: bool, record: bool) -> Summariser | None:
@@ -82,7 +122,9 @@ def main(argv: list[str] | None = None) -> None:
 
     serving = commands.add_parser("serve", help="serve the pages and the API")
     serving.add_argument(
-        "--recorded", action="store_true", help="summarise from recorded answers: no key, no cost"
+        "--recorded",
+        action="store_true",
+        help="summarise from recorded answers: no key, no cost (in demo mode too)",
     )
 
     summarising = commands.add_parser("summarise", help="write a summary for every open case without one")

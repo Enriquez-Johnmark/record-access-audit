@@ -2,6 +2,7 @@ from datetime import timedelta
 
 import pytest
 
+from record_access_audit.cli import demo_mailer, demo_mode_on
 from record_access_audit.demo import DemoConfigError, DemoSettings, mail_target
 
 
@@ -35,3 +36,13 @@ def test_k3_the_demo_settings_have_defaults_and_refuse_nonsense() -> None:
     ):
         with pytest.raises(DemoConfigError):
             DemoSettings.from_env(bad)
+
+
+def test_k3_serving_in_demo_mode_stops_before_anything_starts_when_email_could_reach_someone() -> None:
+    env = {"DEMO_MODE": "1", "MAILPIT_URL": "https://mail.example.com", "DATABASE_URL": "postgresql://x/y"}
+    with pytest.raises(SystemExit, match="Mailpit on this computer"):
+        demo_mailer(env)
+    assert demo_mailer({"DEMO_MODE": "1"}) is None
+    assert demo_mode_on({"DEMO_MODE": "1"})
+    assert not demo_mode_on({})
+    assert not demo_mode_on({"DEMO_MODE": "0"})
