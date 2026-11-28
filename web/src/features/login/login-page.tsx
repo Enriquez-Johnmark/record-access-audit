@@ -12,6 +12,9 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { CenteredLayout } from "@/components/centered-layout"
+import { Skeleton } from "@/components/ui/skeleton"
+import { DemoLogin } from "@/features/demo/demo-login"
+import { useDemo } from "@/features/demo/queries"
 
 const schema = z.object({
   email: z.email("Enter your email address."),
@@ -19,7 +22,7 @@ const schema = z.object({
 type LoginRequest = z.infer<typeof schema>
 
 /** H1: asking for a login link, for the privacy office and patients alike. The answer is the same whether or not
- *  the address has an account. */
+ *  the address has an account. In demo mode, the demo accounts instead (K2). */
 export function LoginPage() {
   const form = useForm<LoginRequest>({
     resolver: zodResolver(schema),
@@ -28,7 +31,20 @@ export function LoginPage() {
   const request = useMutation({
     mutationFn: (values: LoginRequest) => api("POST", "/api/login", values),
   })
+  const demo = useDemo()
 
+  if (demo.isPending)
+    return (
+      <CenteredLayout>
+        <Skeleton className="h-64 w-full bg-shell-raised" />
+      </CenteredLayout>
+    )
+  if (demo.data)
+    return (
+      <CenteredLayout>
+        <DemoLogin status={demo.data} />
+      </CenteredLayout>
+    )
   return (
     <CenteredLayout>
       <Card>
