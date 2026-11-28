@@ -13,7 +13,7 @@ from record_access_audit.core.cases import CaseKey, key
 from record_access_audit.core.records import ClinicFacts
 from record_access_audit.core.rules import Flag, flag
 from record_access_audit.fhir.client import FhirServer
-from record_access_audit.fhir.reader import Refused, read
+from record_access_audit.fhir.reader import ReadResult, Refused, read
 from record_access_audit.store.audit import SYSTEM, record
 from record_access_audit.store.clinic import load_clinic, save_clinic
 from record_access_audit.store.db import Db, transaction
@@ -110,7 +110,14 @@ def fetch_and_run(
 ) -> FetchResult:
     """Reads the clinic from its FHIR server, then stores what is new, records
     it and runs the rules, all in one transaction under the run lock."""
-    result = read(server.fetch_clinic(), facts)
+    return store_and_run(db, clock, read(server.fetch_clinic(), facts), server.base_url, facts, actor)
+
+
+def store_and_run(
+    db: Db, clock: Clock, result: ReadResult, source: str, facts: ClinicFacts, actor: str = SYSTEM
+) -> FetchResult:
+    """Stores what is new in a clinic read from `source`, records it and runs
+    the rules, all in one transaction under the run lock."""
     with transaction(db):
         db.execute("select pg_advisory_xact_lock(%s)", (RUN_LOCK,))
         new = save_clinic(db, result.clinic)
@@ -120,7 +127,7 @@ def fetch_and_run(
             actor=actor,
             action="log.loaded",
             subject_type="fhir",
-            subject_id=server.base_url,
+            subject_id=source,
             details={"new_accesses": new, "refused": [f"{r.resource}: {r.reason}" for r in result.refused]},
         )
         run = run_rules(db, clock, facts, actor)
