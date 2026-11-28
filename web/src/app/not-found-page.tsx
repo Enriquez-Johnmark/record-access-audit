@@ -20,7 +20,7 @@ export function NotFoundPage() {
       </EmptyHeader>
       <EmptyContent>
         <Button render={<Link to="/" />} nativeButton={false}>
-          Go to the reminders
+          Go to the cases
         </Button>
       </EmptyContent>
     </Empty>
