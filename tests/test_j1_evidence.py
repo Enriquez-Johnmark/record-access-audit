@@ -42,7 +42,7 @@ def test_j1_a_finished_milestones_criterion_with_no_passing_test_is_a_gap() -> N
 def test_j1_every_criterion_in_the_spec_is_in_a_milestone() -> None:
     spec = (ROOT / "docs" / "product" / "spec.md").read_text()
     architecture = (ROOT / "docs" / "architecture.md").read_text()
-    assert len(criteria(spec)) == 34
+    assert len(criteria(spec)) == 42
     assert [row.id for row in build(spec, architecture, []) if row.milestone == ""] == []
 
 

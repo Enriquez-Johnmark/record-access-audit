@@ -1,6 +1,6 @@
 # Spec: Record Access Audit
 
-The single source for spec decisions. The brief is `brief.md`. Status: **complete** (decided 2026-11-11 under the owner's standing approval; `docs/decisions.md`), with 34 acceptance criteria.
+The single source for spec decisions. The brief is `brief.md`. Status: **complete** (decided 2026-11-11 under the owner's standing approval; `docs/decisions.md`), with 34 acceptance criteria; the public live demo (M7, decided 2026-11-28) adds 8 more, 42 in all.
 
 ## Words
 
@@ -126,6 +126,19 @@ It never claims to catch real snooping.
 - **React**, TypeScript and shadcn for the privacy officer's pages and the patient report, in the clinical look of the other healthcare projects.
 - **Postgres 17**, **HAPI FHIR** v8.4.0-1 and **Mailpit** in Docker, locally and in CI; **Playwright**; **GitHub Actions**.
 
+## The public live demo (M7)
+
+Decided 2026-11-28 (`docs/decisions.md`): the app goes live at `audit.johnmark.tech` so a visitor can click in and try it, with live Claude on the owner's key, demo accounts, the made-up clinic only, and a reset.
+
+- **Demo mode** is off unless `DEMO_MODE=1`. Outside it nothing below exists, and logins are by emailed link as before.
+- **Entering:** the login page offers the three demo accounts, each with one "Enter" button instead of an emailed link the visitor can't receive: the **privacy officer** (Alex Example: the cases, Claude's checked summaries, the decisions, the rules), the **administrator** (reads the log and runs the rules; the activity log) and a made-up **patient**, Aaron Quintero (`P-289`, whose chart a nurse living at his address opened three times), for the patient access report. Each entry is logged like a login. Nothing else in the app is emailed, so nothing else needs a demo-only view.
+- **No email to anyone:** demo mode refuses to start unless email goes to a Mailpit on this computer (or a single-name host beside it, such as a Compose service) or nowhere.
+- **Every page** shows a banner, "Demo: made-up patients, made-up clinic.", with a "Reset demo" control, and the first page after entering says what to try next: for the administrator, "Read the log and run the rules"; for the privacy officer, the heaviest case with Claude's checked summary and a decision; for the patient, their report.
+- **A fresh demo** has the made-up log read **up to the end of Tuesday 27 October** (21 cases, each summarised), so the privacy officer has cases to work at once and the administrator's read takes in the rest (13 more cases, summarised as they arrive). Every case's facts at the cut-off are the same as in the full log, so Claude's recorded answers cover both.
+- **Live Claude:** summaries are written live by Claude Sonnet with `OWNER_ANTHROPIC_API_KEY`, several at a time, up to a **daily limit** (`DEMO_DAILY_SUMMARIES`, 200), counted on the Clock's day in the clinic's time zone. Past the limit, or when a live call fails or times out, the summary is Claude's **recorded answer** for the same facts; with neither, the case shows its facts alone (C3). Each summary records whether it was written live or recorded, and the case and the administrator's page say so plainly. The existing limits stay: a blocked summary is not asked for again until its facts change.
+- **Reset demo** replaces the whole demo database, because the audit log, decisions, flags, cases, rule-set versions and summaries are append-only by database triggers and are never weakened: a new database is created, migrated and loaded as above, the app switches to it, and the old one is dropped. Everyone is logged out. A reset is refused within a **cooldown** (`DEMO_RESET_COOLDOWN_MINUTES`, 10) after the last, saying when the next is possible, and the demo **resets itself each night** (`DEMO_NIGHTLY_RESET_HOUR`, 3 in the clinic's time zone), from the Clock.
+- **Made-up data only:** a reset takes in only the made-up clinic the generator writes; a FHIR server holding any other staff member, patient or access is refused, and the demo stays as it was.
+
 ## Acceptance criteria
 
 Each criterion has tests whose names start with its ID, e.g. `test_b3_a_search_list_hit_never_raises_a_case`; the evidence pack links them.
@@ -190,3 +203,14 @@ Each criterion has tests whose names start with its ID, e.g. `test_b3_a_search_l
 ### J. Evidence
 
 - **J1** The evidence pack links each acceptance criterion to its passing tests; CI fails if a finished milestone's criterion has none.
+
+### K. The live demo
+
+- **K1** Demo mode is off unless `DEMO_MODE=1`; outside it no demo route exists and logins are by emailed link as before.
+- **K2** In demo mode the privacy officer, the administrator and a made-up patient each enter with one click and no email, and each entry is logged.
+- **K3** Demo mode refuses to start unless email goes to a Mailpit on this computer or nowhere.
+- **K4** Live summaries are limited per day, counted on the Clock's day; past the limit, or when Claude fails, the recorded answer for the same facts is used, and each summary records and shows whether it was written live or recorded.
+- **K5** Resetting the demo replaces its whole database: a new one is migrated, loaded with the made-up log up to the cut-off, run through the rules and summarised, the app switches to it and drops the old one, and no append-only row is changed or deleted.
+- **K6** A reset within the cooldown is refused, saying when the next is possible; the demo resets itself each night, from the Clock.
+- **K7** A reset takes in only the made-up clinic: a FHIR server holding anyone else is refused, and the demo stays as it was.
+- **K8** After a reset, the administrator's read takes in the rest of the log, and its new cases are summarised several at a time.
