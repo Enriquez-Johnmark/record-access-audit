@@ -66,8 +66,10 @@ function ResetDemo({ status }: { status: DemoStatus }) {
             <AlertDialogDescription>
               Everyone using the demo is logged out, and it starts again from the made-up clinic:
               the access log read up to {formatDate(status.log_until)}, its cases flagged and
-              summarised by Claude. It takes up to a minute, and can be done once every{" "}
-              {status.reset.cooldown_minutes} minutes.
+              summarised by Claude. It takes up to a minute
+              {status.reset.cooldown_minutes > 0
+                ? `, and can be done once every ${status.reset.cooldown_minutes} minutes.`
+                : "."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {reset.isError ? (
