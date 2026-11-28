@@ -136,7 +136,7 @@ class LiveLimit:
 
     def __init__(self, control_url: str, clock: Clock, per_day: int) -> None:
         self._url = control_url
-        self._clock = clock
+        self.clock = clock
         self.per_day = per_day
         with connect(control_url) as db:
             ensure_control(db)
@@ -150,14 +150,14 @@ class LiveLimit:
                 "insert into demo_live_calls (day, calls) values (%s, 1)"
                 " on conflict (day) do update set calls = demo_live_calls.calls + 1"
                 " where demo_live_calls.calls < %s returning calls",
-                (clinic_day(self._clock.now()), self.per_day),
+                (clinic_day(self.clock.now()), self.per_day),
             ).fetchone()
         return row is not None
 
     def used(self) -> int:
         with connect(self._url) as db:
             row = db.execute(
-                "select calls from demo_live_calls where day = %s", (clinic_day(self._clock.now()),)
+                "select calls from demo_live_calls where day = %s", (clinic_day(self.clock.now()),)
             ).fetchone()
         return int(row["calls"]) if row else 0  # type: ignore[arg-type]
 
@@ -262,7 +262,7 @@ class Demo:
         self.fhir = fhir
         self.live_on = live is not None
         self._control = control_url
-        self._clock = clock
+        self.clock = clock
         self._facts = facts
         self.limit = LiveLimit(control_url, clock, settings.daily_summaries)
         self.summariser = DemoSummariser(live, recorded or RecordedSummariser.from_file(), self.limit.take)
@@ -313,7 +313,7 @@ class Demo:
             raise ResetRunningError("a reset is already under way")
         try:
             next_at = self.next_reset_at()
-            if not force and next_at is not None and self._clock.now() < next_at:
+            if not force and next_at is not None and self.clock.now() < next_at:
                 raise ResetRefusedError(next_at)
             old = self._current
             fresh = self._build(actor)
@@ -331,7 +331,7 @@ class Demo:
         """Whether the current demo was made before the latest nightly reset time."""
         if self._current is None:
             return False
-        now = self._clock.now().astimezone(TZ)
+        now = self.clock.now().astimezone(TZ)
         latest = datetime.combine(now.date(), time(self.settings.nightly_hour), tzinfo=TZ)
         if now < latest:
             latest -= timedelta(days=1)
@@ -371,7 +371,7 @@ class Demo:
             old.close(timeout=5)
 
     def _build(self, actor: str) -> DemoDatabase:
-        now = self._clock.now()
+        now = self.clock.now()
         # The time only orders the names; the random part keeps them apart.
         name = f"{PREFIX}{now.astimezone(TZ):%Y%m%d%H%M%S}_{secrets.token_hex(3)}"
         with connect(self._control) as control:
@@ -398,7 +398,7 @@ class Demo:
         check_made_up(result.clinic)
         record(
             db,
-            at=self._clock.now(),
+            at=self.clock.now(),
             actor=actor,
             action="demo.reset",
             subject_type="demo",
@@ -406,8 +406,8 @@ class Demo:
             details={"log_until": LOG_UNTIL.isoformat()},
         )
         kept = replace(result.clinic, accesses=tuple(a for a in result.clinic.accesses if a.at < LOG_UNTIL))
-        store_and_run(db, self._clock, ReadResult(kept, result.refused), self.fhir.base_url, self._facts)
-        summarise_open(db, self._clock, self.summariser, self._facts, actor=SYSTEM, workers=WORKERS)
+        store_and_run(db, self.clock, ReadResult(kept, result.refused), self.fhir.base_url, self._facts)
+        summarise_open(db, self.clock, self.summariser, self._facts, actor=SYSTEM, workers=WORKERS)
 
     def _drop(self, name: str) -> None:
         try:

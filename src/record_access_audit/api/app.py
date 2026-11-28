@@ -3,9 +3,12 @@ the login links (H1). Every staff route checks the role; every change must
 come from this site. The React app is served from `web/dist`."""
 
 import logging
+import math
+import threading
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Any, cast
 from urllib.parse import urlparse
@@ -17,25 +20,29 @@ from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict
 
+from record_access_audit import demo as demo_mode
 from record_access_audit.activity import activity, timeline
 from record_access_audit.audit_run import fetch_and_run
 from record_access_audit.auth import (
     SESSION_HOURS,
     Mail,
     Session,
+    Who,
     end_session,
+    open_session,
     request_link,
     session_of,
     use_link,
 )
 from record_access_audit.case_view import view_case
 from record_access_audit.clock import Clock, SystemClock
-from record_access_audit.core.records import ClinicFacts, Department, Role
+from record_access_audit.core.records import CLINIC_TIME_ZONE, ClinicFacts, Department, Role
 from record_access_audit.core.rules import DESCRIPTIONS, RuleCode
 from record_access_audit.decisions import LABELS, DecisionError, NoSuchCaseError, decide
 from record_access_audit.fhir.client import FhirError, FhirServer
 from record_access_audit.mail import Mailer
 from record_access_audit.model.client import Summariser
+from record_access_audit.model.request import MODEL
 from record_access_audit.people import User, user_by_id
 from record_access_audit.store.audit import record
 from record_access_audit.store.db import Db, open_pool
@@ -78,7 +85,16 @@ class _State:
     clock: Clock
     mailer: Mailer | None
     model: Summariser | None
-    pool: "ConnectionPool[Any]"
+    own_pool: "ConnectionPool[Any] | None"
+    demo: "demo_mode.Demo | None"
+
+    @property
+    def pool(self) -> "ConnectionPool[Any]":
+        # In the demo, the current demo database's, which a reset replaces.
+        if self.demo is not None:
+            return self.demo.pool
+        assert self.own_pool is not None
+        return self.own_pool
 
 
 def _state(request: Request) -> _State:
@@ -146,21 +162,34 @@ def create_app(
     clock: Clock | None = None,
     mailer: Mailer | None = None,
     model: Summariser | None = None,
+    demo: "demo_mode.Demo | None" = None,
 ) -> FastAPI:
+    """The app; with `demo`, the public live demo (K1 to K8): its pages run on the
+    current demo database and its summaries go through the demo's limit."""
     clock = clock or SystemClock()
-    pool = open_pool(config.database_url)
+    pool = open_pool(config.database_url) if demo is None else None
+    if demo is not None:
+        model = demo.summariser
+    workers = demo_mode.WORKERS if demo is not None else 1
     origin = urlparse(config.base_url)
     secure = origin.scheme == "https"
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        stop = threading.Event()
+        if demo is not None:
+            threading.Thread(target=_nightly, args=(demo, stop), name="demo-nightly", daemon=True).start()
         yield
-        pool.close()
+        stop.set()
+        if pool is not None:
+            pool.close()
+        if demo is not None:
+            demo.close()
 
     app = FastAPI(
         title="Record Access Audit", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
     )
-    app.state.audit = _State(config, clock, mailer, model, pool)
+    app.state.audit = _State(config, clock, mailer, model, pool, demo)
 
     @app.middleware("http")
     async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -200,15 +229,7 @@ def create_app(
             raise HTTPException(400, "This login link has expired or has already been used. Get a new one.")
         secret, session = used
         response = JSONResponse({"who": session.who})
-        response.set_cookie(
-            COOKIE,
-            secret,
-            max_age=SESSION_HOURS * 3600,
-            httponly=True,
-            samesite="lax",
-            secure=secure,
-            path="/",
-        )
+        _set_session(response, secret, secure)
         return response
 
     @app.post("/api/logout", status_code=204)
@@ -365,7 +386,7 @@ def create_app(
             result = fetch_and_run(db, clock, FhirServer(config.fhir_url), config.facts, actor=user.email)
         except FhirError as error:
             raise HTTPException(502, f"The record system's FHIR server couldn't be read: {error}") from None
-        summaries = summarise_open(db, clock, model, config.facts, actor=user.email)
+        summaries = summarise_open(db, clock, model, config.facts, actor=user.email, workers=workers)
         return {
             "new_accesses": result.new_accesses,
             "refused": [f"{r.resource}: {r.reason}" for r in result.refused],
@@ -374,7 +395,10 @@ def create_app(
             "summaries": summaries,
         }
 
-    @app.get("/api/{rest:path}")
+    if demo is not None:
+        _demo_routes(app, demo, clock, secure)
+
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
     def unknown(rest: str) -> None:
         raise HTTPException(404, "no such API")
 
@@ -422,3 +446,110 @@ def _names(db: Db) -> dict[str, dict[str, Any]]:
         for r in db.execute("select id, given, family from patients").fetchall()
     }
     return {"staff": staff, "patients": patients}
+
+
+def _nightly(demo: "demo_mode.Demo", stop: threading.Event) -> None:
+    """The nightly reset: asks the Clock once a minute (K6)."""
+    while not stop.wait(60):
+        try:
+            demo.tick()
+        except Exception as error:  # logged; the current demo goes on serving
+            logging.getLogger(__name__).warning("the nightly demo reset failed: %s", error)
+
+
+# The demo's accounts, by the name in their Enter button's address.
+DEMO_ACCOUNTS: dict[str, tuple[Who, str]] = {
+    "privacy-officer": ("user", demo_mode.OFFICER[0]),
+    "administrator": ("user", demo_mode.ADMINISTRATOR[0]),
+    "patient": ("patient", demo_mode.PATIENT),
+}
+
+
+def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: bool) -> None:
+    """The demo's own routes, which exist only in demo mode (K1)."""
+
+    @app.get("/api/demo")
+    def demo_status(db: DbDep) -> dict[str, Any]:
+        patient = db.execute(
+            "select given, family from patients where id = %s", (demo_mode.PATIENT,)
+        ).fetchone()
+        made = demo.current
+        return {
+            "accounts": [
+                {"account": "privacy-officer", "name": demo_mode.OFFICER[1], "role": "Privacy officer"},
+                {"account": "administrator", "name": demo_mode.ADMINISTRATOR[1], "role": "Administrator"},
+                {
+                    "account": "patient",
+                    "name": f"{patient['given']} {patient['family']}" if patient else "A made-up patient",
+                    "role": "Patient",
+                },
+            ],
+            "log_until": (demo_mode.LOG_UNTIL - timedelta(days=1)).date().isoformat(),
+            "live": {
+                "on": demo.live_on,
+                "used": demo.limit.used(),
+                "limit": demo.settings.daily_summaries,
+                "model": MODEL,
+            },
+            "reset": {
+                "made_at": made.created_at,
+                "next_at": demo.next_reset_at(),
+                "cooldown_minutes": int(demo.settings.reset_cooldown.total_seconds() // 60),
+                "nightly_hour": demo.settings.nightly_hour,
+                "time_zone": CLINIC_TIME_ZONE,
+            },
+        }
+
+    @app.post("/api/demo/enter/{account}")
+    def enter(account: str, db: DbDep) -> Response:
+        """K2: one click and no email; the login is logged, marked as the demo's."""
+        if account not in DEMO_ACCOUNTS:
+            raise HTTPException(404, "no such demo account")
+        who, key = DEMO_ACCOUNTS[account]
+        if who == "user":
+            row = db.execute("select id from users where email = %s", (key,)).fetchone()
+            person_id = str(row["id"]) if row else None
+        else:
+            row = db.execute("select id from patients where id = %s", (key,)).fetchone()
+            person_id = key if row else None
+        if person_id is None:
+            raise HTTPException(503, "The demo is being set up again; try in a minute.")
+        secret, session = open_session(db, clock, who, person_id, details={"demo": True})
+        response = JSONResponse({"who": session.who})
+        _set_session(response, secret, secure)
+        return response
+
+    @app.post("/api/demo/reset")
+    def reset() -> Response:
+        """K5, K6: a fresh demo for everyone, at most once per cooldown. It
+        takes no connection from the pool it replaces."""
+        try:
+            demo.reset("visitor")
+        except demo_mode.ResetRefusedError as refused:
+            minutes = max(1, math.ceil((refused.next_at - clock.now()).total_seconds() / 60))
+            raise HTTPException(
+                429,
+                f"The demo was reset a few minutes ago; the next reset is possible in {minutes} "
+                f"minute{'s' if minutes != 1 else ''}.",
+            ) from None
+        except demo_mode.ResetRunningError:
+            raise HTTPException(409, "A reset is already under way; it takes up to a minute.") from None
+        except (demo_mode.MadeUpOnlyError, FhirError) as error:
+            raise HTTPException(
+                502, f"The demo couldn't be reset, so it goes on as it was: {error}"
+            ) from None
+        response = Response(status_code=204)
+        response.delete_cookie(COOKIE, path="/")
+        return response
+
+
+def _set_session(response: Response, secret: str, secure: bool) -> None:
+    response.set_cookie(
+        COOKIE,
+        secret,
+        max_age=SESSION_HOURS * 3600,
+        httponly=True,
+        samesite="lax",
+        secure=secure,
+        path="/",
+    )

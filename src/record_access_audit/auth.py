@@ -7,7 +7,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from record_access_audit.clock import Clock
 from record_access_audit.store.audit import record
@@ -93,8 +93,16 @@ def use_link(db: Db, clock: Clock, token: str) -> tuple[str, Session] | None:
         ).fetchone()
         if row is None:
             return None
-        who = cast(Who, row["who"])
-        person_id = cast(str, row["person_id"])
+        return open_session(db, clock, cast(Who, row["who"]), cast(str, row["person_id"]))
+
+
+def open_session(
+    db: Db, clock: Clock, who: Who, person_id: str, details: dict[str, Any] | None = None
+) -> tuple[str, Session]:
+    """A new session for a person found by a used link or, in the demo, by its
+    Enter button; the login is logged either way."""
+    now = clock.now()
+    with transaction(db):
         email = _email(db, who, person_id)
         secret = secrets.token_urlsafe(32)
         db.execute(
@@ -102,7 +110,9 @@ def use_link(db: Db, clock: Clock, token: str) -> tuple[str, Session] | None:
             " values (%s, %s, %s, %s, %s)",
             (_hash(secret), who, person_id, now, now + timedelta(hours=SESSION_HOURS)),
         )
-        record(db, at=now, actor=email, action="login", subject_type=who, subject_id=person_id)
+        record(
+            db, at=now, actor=email, action="login", subject_type=who, subject_id=person_id, details=details
+        )
     return secret, Session(who, person_id, email)
 
 

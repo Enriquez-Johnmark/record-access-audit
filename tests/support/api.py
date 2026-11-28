@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from record_access_audit.api.app import AppConfig, create_app
 from record_access_audit.clock import Clock
+from record_access_audit.demo import Demo
 from record_access_audit.made_up.generate import generate
 from record_access_audit.model.client import Summariser
 
@@ -43,3 +44,15 @@ def log_in(client: TestClient, mail: KeptMail, email: str) -> None:
     assert client.post("/api/login", json={"email": email}).status_code == 204
     response = client.post("/api" + mail.link_for(email))
     assert response.status_code == 200
+
+
+def demo_api(control_url: str, demo: Demo) -> TestClient:
+    """The API in demo mode, on the demo's current database."""
+    config = AppConfig(
+        database_url=control_url,
+        base_url=BASE,
+        facts=generate().clinic.facts,
+        fhir_url=demo.fhir.base_url,
+    )
+    app = create_app(config, clock=demo.clock, demo=demo)
+    return TestClient(app, base_url=BASE, follow_redirects=False)
