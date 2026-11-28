@@ -87,6 +87,6 @@ Summaries in the demo go through a `DemoSummariser`: live Claude while the day's
 | M4 | Logins, decisions, the rules page and the activity log, with the privacy officer's pages | B6, E1–E4, G1–G3, H1 | done (2026-11-11) |
 | M5 | The patient access report and measurement: Claude's recorded summaries, the report | A4, I3 | done (2026-11-11) |
 | M6 | Showcase: README, screenshots, walkthrough video, portfolio page | none | done (2026-11-11, `docs/showcase/`) |
-| M7 | The public live demo: demo accounts, live Claude with a daily limit, Reset demo by replacing the demo database | K1–K8 | in progress |
+| M7 | The public live demo: demo accounts, live Claude with a daily limit, Reset demo by replacing the demo database | K1–K8 | done (2026-11-28, `docs/evidence/m7.html`) |
 
 Each milestone ends with a code review and an evidence page.

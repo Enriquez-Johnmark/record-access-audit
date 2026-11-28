@@ -2,7 +2,7 @@
 
 Helps a clinic's privacy officer find and review inappropriate looks at patients' records. Code reads the record system's access log, sets aside every look the clinic's own data explains, and flags what is left when one of the clinic's rules fires. Claude explains each flagged case in plain words from numbered facts, code checks the explanation, and the privacy officer decides, with a written reason. Every step is in an append-only audit log.
 
-**Status:** built (M1–M6: data and FHIR; flagging; summaries; decisions and pages; the patient report and measurement; the showcase), with all 34 acceptance criteria proven ([the evidence page](docs/evidence/m5.html)). See [`AGENTS.md`](AGENTS.md) for the phases and [`docs/architecture.md`](docs/architecture.md) for the build order.
+**Status:** built (M1–M6: data and FHIR; flagging; summaries; decisions and pages; the patient report and measurement; the showcase), with all 34 acceptance criteria proven ([the evidence page](docs/evidence/m5.html)), and a public live demo mode (M7, 8 more criteria, [evidence](docs/evidence/m7.html); see [Live demo](#live-demo)). See [`AGENTS.md`](AGENTS.md) for the phases and [`docs/architecture.md`](docs/architecture.md) for the build order.
 
 The fourth of four healthcare projects, after [Lab Report Assistant](https://github.com/Enriquez-Johnmark/lab-report-assistant), [Care Reminders](https://github.com/Enriquez-Johnmark/care-reminders) and [Care Message Assistant](https://github.com/Enriquez-Johnmark/care-message-assistant). Made-up clinic, made-up staff and patients: this repository contains no real patient data and names no real company outside its research notes.
 
