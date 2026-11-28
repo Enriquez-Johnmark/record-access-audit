@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 
-import { logIn } from "./support.ts"
+import { demoMode, logIn } from "./support.ts"
 
 const OFFICER = "privacy@clinic.example.test"
 const ADMIN = "admin@clinic.example.test"
@@ -8,6 +8,11 @@ const ADMIN = "admin@clinic.example.test"
 // One journey, in order: the administrator reads the access log, the
 // privacy officer works the heaviest case, decides it and changes a rule.
 test.describe.configure({ mode: "serial" })
+
+// Logins here are by emailed link, which demo mode replaces (e2e/demo.spec.ts).
+test.beforeAll(async () => {
+  test.skip(await demoMode(), "the server is in demo mode")
+})
 
 test("the administrator reads the access log and the rules flag the made-up cases", async ({
   page,

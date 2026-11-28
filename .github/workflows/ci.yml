@@ -147,3 +147,63 @@ jobs:
       - name: Server log
         if: failure()
         run: cat server.log
+
+  # The public live demo in a browser (K1–K8): DEMO_MODE=1, no key (Claude's
+  # recorded answers), no email, and no reset cooldown so the test can reset.
+  e2e-demo:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: record_access
+          POSTGRES_PASSWORD: record_access
+          POSTGRES_DB: record_access
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U record_access" --health-interval 2s --health-retries 30
+      hapi:
+        image: hapiproject/hapi:v8.4.0-1
+        ports:
+          - 8090:8080
+    env:
+      DATABASE_URL: postgresql://record_access:record_access@localhost:5432/record_access
+      FHIR_URL: http://127.0.0.1:8090/fhir
+      PUBLIC_BASE_URL: http://127.0.0.1:8000
+      BIND_ADDR: 127.0.0.1:8000
+      DEMO_MODE: "1"
+      DEMO_RESET_COOLDOWN_MINUTES: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m pip install --user "uv==0.11.32"
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Build the app
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          timeout 120 pnpm exec playwright install-deps chromium || echo "::warning::couldn't install Chromium's extra system packages; trying without them"
+          pnpm exec playwright install chromium
+      - name: Start the demo with the made-up clinic loaded into HAPI FHIR
+        run: |
+          for _ in $(seq 1 90); do curl -sf "$FHIR_URL/metadata" >/dev/null && break; sleep 2; done
+          uv run record-access-audit load-made-up
+          nohup uv run record-access-audit serve > server.log 2>&1 &
+          for _ in $(seq 1 90); do curl -sf http://127.0.0.1:8000/health >/dev/null && break; sleep 1; done
+      - name: Browser tests
+        working-directory: web
+        run: pnpm e2e --trace off
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8000
+      - name: Server log
+        if: failure()
+        run: cat server.log

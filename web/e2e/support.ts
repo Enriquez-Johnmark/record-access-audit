@@ -39,3 +39,9 @@ export async function logIn(page: Page, email: string) {
     page.getByRole("heading", { name: /^(Cases|Access log|Who looked at your record)$/ })
   ).toBeVisible()
 }
+
+/** Whether the server under test is the public live demo (DEMO_MODE=1). */
+export async function demoMode(): Promise<boolean> {
+  const base = process.env.E2E_BASE_URL ?? "http://127.0.0.1:8000"
+  return (await fetch(`${base}/api/demo`)).ok
+}
