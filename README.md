@@ -59,6 +59,40 @@ Log in as the administrator and press "Read the log and run the rules". Then log
 
 Any real use would need a model provider that signs a business associate agreement. The README makes no compliance claim; it says what the code enforces and how it is tested.
 
+## Live demo
+
+A public demo mode for `audit.johnmark.tech` (M7, criteria `k1`–`k8`), off unless `DEMO_MODE=1`. The login page then offers three made-up accounts, each entered with one click: the **privacy officer** (cases with Claude's checked summaries, decisions, rules), the **administrator** ("Read the log and run the rules", the activity log) and a **patient**, Aaron Quintero, for the access report. A banner on every page says it's made up and has **Reset demo**.
+
+- **A fresh demo** has the made-up log read up to Tuesday 27 October: 21 cases, each summarised. The administrator's read brings in the rest: 13 more cases, summarised as they arrive.
+- **Live Claude** writes the summaries with the owner's key, several at a time, up to a daily limit; past it, or if a call fails or takes over 30 seconds, a summary is Claude's recorded answer for the same facts, and the page says which. Set a monthly spending limit on the key in the Anthropic Console as well.
+- **Reset demo** replaces the whole demo database: the audit log, decisions, flags, cases, rule-set versions and summaries are append-only by database triggers, and the app has one clinic, so a reset never deletes rows. It creates a new database (`raa_demo_<time>_<random>`), migrates it, loads the made-up clinic (refusing a FHIR server that holds anyone else), runs the rules and writes the summaries, switches the app to it and drops the old one. Everyone is logged out. One reset per cooldown, and one each night.
+- **No email:** demo mode refuses to start unless `MAILPIT_URL` is unset (no email at all) or a Mailpit on this computer or beside it (a single-name host such as `mailpit`). No demo flow sends email.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `DEMO_MODE` | off | `1` turns the demo on. |
+| `OWNER_ANTHROPIC_API_KEY` | none | **Secret.** The owner's Claude API key (never `ANTHROPIC_API_KEY`). Without it, or with `serve --recorded`, every summary is a recorded answer. |
+| `DEMO_DAILY_SUMMARIES` | `200` | Live Claude summaries a day, counted on the clinic's day (America/Chicago). `0` turns live Claude off. |
+| `DEMO_RESET_COOLDOWN_MINUTES` | `10` | Time between one reset and the next, for everyone. |
+| `DEMO_NIGHTLY_RESET_HOUR` | `3` | The hour of the nightly reset, in the clinic's time zone. |
+| `DATABASE_URL` | local `record_access` | **Secret** (it holds the password). In demo mode, a small control database that keeps the demo's bookkeeping; each demo runs in a database the app creates beside it, so the role needs `CREATEDB`. |
+| `FHIR_URL` | `http://127.0.0.1:8090/fhir` | The HAPI FHIR server holding the made-up clinic (`load-made-up`). |
+| `MAILPIT_URL` | unset in demo mode | Unset (no email) or a local Mailpit. |
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:8000` | The address visitors use, e.g. `https://audit.johnmark.tech` (HTTPS makes the session cookie secure). |
+| `BIND_ADDR` | `127.0.0.1:8000` | Where the server listens. |
+
+Locally, with Postgres and HAPI FHIR from Docker Compose:
+
+```bash
+docker compose --profile fhir up -d postgres hapi
+uv sync && pnpm --dir web install && pnpm --dir web build
+uv run record-access-audit load-made-up
+DEMO_MODE=1 uv run record-access-audit serve            # live Claude if OWNER_ANTHROPIC_API_KEY is set
+DEMO_MODE=1 uv run record-access-audit serve --recorded # recorded answers only: no key, no cost
+```
+
+Then open http://127.0.0.1:8000. The first start makes the demo database (a few seconds; up to half a minute with live Claude). `pnpm --dir web e2e` against a demo server runs the demo's browser test (`web/e2e/demo.spec.ts`; set `DEMO_RESET_COOLDOWN_MINUTES=0` so it can reset).
+
 ## Licence
 
 All rights reserved ([LICENSE](LICENSE)). The source is published to be read, not reused.
