@@ -3,20 +3,49 @@ email may go, live Claude with a daily limit, and Reset demo, which replaces
 the whole demo database because six of its tables are append-only."""
 
 import ipaddress
+import logging
+import secrets
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from urllib.parse import urlparse
+from dataclasses import dataclass, replace
+from datetime import date, datetime, time, timedelta
+from functools import cache
+from typing import Any, cast
+from urllib.parse import urlparse, urlunparse
 from zoneinfo import ZoneInfo
 
+import psycopg
+from psycopg import sql
+from psycopg_pool import ConnectionPool
+
+from record_access_audit.audit_run import store_and_run
 from record_access_audit.clock import Clock
-from record_access_audit.core.records import CLINIC_TIME_ZONE
-from record_access_audit.model.client import Source, Summariser, recording_key
+from record_access_audit.core.records import CLINIC_TIME_ZONE, Clinic, ClinicFacts
+from record_access_audit.fhir.client import FhirServer
+from record_access_audit.fhir.reader import ReadResult, read
+from record_access_audit.made_up.generate import START, generate
+from record_access_audit.model.client import RecordedSummariser, Source, Summariser, recording_key
 from record_access_audit.model.request import SummaryRequest
-from record_access_audit.store.db import Db, connect
+from record_access_audit.people import add_user
+from record_access_audit.store.audit import SYSTEM, record
+from record_access_audit.store.db import Db, connect, migrate, open_pool
+from record_access_audit.summaries import summarise_open
 
 TZ = ZoneInfo(CLINIC_TIME_ZONE)
+
+# A fresh demo has the log read up to the end of Tuesday 27 October: 21 cases
+# for the privacy officer at once, and the rest for the administrator's read.
+# Every case's facts at this cut-off are those of the full log, so Claude's
+# recorded answers cover both.
+LOG_UNTIL = START + timedelta(days=9)
+PREFIX = "raa_demo_"
+# The demo accounts: the tool's two users, and a made-up patient whose chart a
+# nurse living at his address opened three times (a case in a fresh demo).
+OFFICER = ("privacy@clinic.example.test", "Alex Example", "privacy officer")
+ADMINISTRATOR = ("admin@clinic.example.test", "Example Administrator", "administrator")
+PATIENT = "P-289"
+# Live summaries asked for at a time.
+WORKERS = 8
 
 # The demo's bookkeeping, in the control database (DATABASE_URL): which demo
 # database is current, and the day's count of live Claude calls. Not the
@@ -166,3 +195,232 @@ class DemoSummariser:
     def _note(self, request: SummaryRequest, source: Source) -> None:
         with self._lock:
             self._sources[recording_key(request)] = source
+
+
+class MadeUpOnlyError(ValueError):
+    """The FHIR server holds someone the made-up clinic doesn't (K7)."""
+
+
+class ResetRefusedError(Exception):
+    """Too soon after the last reset (K6)."""
+
+    def __init__(self, next_at: datetime) -> None:
+        super().__init__(f"the next reset is possible at {next_at.isoformat()}")
+        self.next_at = next_at
+
+
+class ResetRunningError(Exception):
+    """A reset is already under way."""
+
+
+@cache
+def _made_up() -> tuple[frozenset[tuple[str, str, str]], frozenset[tuple[str, str, str]], frozenset[str]]:
+    clinic = generate().clinic
+    return (
+        frozenset((s.id, s.given, s.family) for s in clinic.staff),
+        frozenset((p.id, p.given, p.family) for p in clinic.patients),
+        frozenset(a.id for a in clinic.accesses),
+    )
+
+
+def check_made_up(clinic: Clinic) -> None:
+    """Refuses a clinic with any staff member, patient or access the generator didn't write (K7)."""
+    staff, patients, accesses = _made_up()
+    strangers = sorted(
+        [s.id for s in clinic.staff if (s.id, s.given, s.family) not in staff]
+        + [p.id for p in clinic.patients if (p.id, p.given, p.family) not in patients]
+        + [a.id for a in clinic.accesses if a.id not in accesses]
+    )
+    if strangers:
+        shown = ", ".join(strangers[:5]) + (" and others" if len(strangers) > 5 else "")
+        raise MadeUpOnlyError(f"the FHIR server holds people or accesses not in the made-up clinic: {shown}")
+
+
+@dataclass(frozen=True)
+class DemoDatabase:
+    name: str
+    created_at: datetime
+    created_by: str
+
+
+class Demo:
+    """The current demo database and its pool, and Reset demo (K5, K6). The
+    app reads `pool` on every request, so a reset switches every later request
+    to the new database."""
+
+    def __init__(
+        self,
+        control_url: str,
+        settings: DemoSettings,
+        clock: Clock,
+        fhir: FhirServer,
+        facts: ClinicFacts,
+        live: Summariser | None,
+        recorded: Summariser | None = None,
+    ) -> None:
+        self.settings = settings
+        self.fhir = fhir
+        self.live_on = live is not None
+        self._control = control_url
+        self._clock = clock
+        self._facts = facts
+        self.limit = LiveLimit(control_url, clock, settings.daily_summaries)
+        self.summariser = DemoSummariser(live, recorded or RecordedSummariser.from_file(), self.limit.take)
+        self._lock = threading.Lock()
+        self._pool: ConnectionPool[Any] | None = None
+        self._current: DemoDatabase | None = None
+
+    @property
+    def pool(self) -> "ConnectionPool[Any]":
+        if self._pool is None:
+            raise RuntimeError("the demo isn't open")
+        return self._pool
+
+    @property
+    def current(self) -> DemoDatabase:
+        if self._current is None:
+            raise RuntimeError("the demo isn't open")
+        return self._current
+
+    @property
+    def url(self) -> str:
+        return self._url(self.current.name)
+
+    def open(self) -> None:
+        """Serves the newest finished demo database, or makes one; drops any
+        left half-made, or left behind, by a crash."""
+        with self._lock:
+            with connect(self._control) as db:
+                rows = db.execute(
+                    "select name, created_at, created_by, ready from demo_databases order by created_at, name"
+                ).fetchall()
+                existing = _existing(db)
+            ready = [
+                DemoDatabase(str(r["name"]), r["created_at"], str(r["created_by"]))
+                for r in rows
+                if r["ready"] and r["name"] in existing
+            ]
+            current = ready[-1] if ready else self._build("start")
+            self._switch(current)
+            for row in rows:
+                if row["name"] != current.name:
+                    self._drop(str(row["name"]))
+
+    def reset(self, actor: str, *, force: bool = False) -> DemoDatabase:
+        """Replaces the demo database with a fresh one; refused within the
+        cooldown unless `force` (the nightly reset)."""
+        if not self._lock.acquire(blocking=False):
+            raise ResetRunningError("a reset is already under way")
+        try:
+            next_at = self.next_reset_at()
+            if not force and next_at is not None and self._clock.now() < next_at:
+                raise ResetRefusedError(next_at)
+            old = self._current
+            fresh = self._build(actor)
+            self._switch(fresh)
+            if old is not None:
+                self._drop(old.name)
+            return fresh
+        finally:
+            self._lock.release()
+
+    def next_reset_at(self) -> datetime | None:
+        return self._current.created_at + self.settings.reset_cooldown if self._current else None
+
+    def nightly_due(self) -> bool:
+        """Whether the current demo was made before the latest nightly reset time."""
+        if self._current is None:
+            return False
+        now = self._clock.now().astimezone(TZ)
+        latest = datetime.combine(now.date(), time(self.settings.nightly_hour), tzinfo=TZ)
+        if now < latest:
+            latest -= timedelta(days=1)
+        return self._current.created_at < latest
+
+    def tick(self) -> bool:
+        """The nightly reset, called once a minute; True if it reset."""
+        if not self.nightly_due():
+            return False
+        try:
+            self.reset("nightly reset", force=True)
+        except ResetRunningError:
+            return False
+        return True
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.close()
+            self._pool = None
+
+    def drop_all(self) -> None:
+        """Closes the demo and drops every demo database it knows (for tests)."""
+        self.close()
+        with connect(self._control) as db:
+            names = [str(r["name"]) for r in db.execute("select name from demo_databases").fetchall()]
+        for name in names:
+            self._drop(name)
+
+    def _url(self, name: str) -> str:
+        return urlunparse(urlparse(self._control)._replace(path=f"/{name}"))
+
+    def _switch(self, to: DemoDatabase) -> None:
+        old = self._pool
+        self._pool = open_pool(self._url(to.name))
+        self._current = to
+        if old is not None:
+            old.close(timeout=5)
+
+    def _build(self, actor: str) -> DemoDatabase:
+        now = self._clock.now()
+        # The time only orders the names; the random part keeps them apart.
+        name = f"{PREFIX}{now.astimezone(TZ):%Y%m%d%H%M%S}_{secrets.token_hex(3)}"
+        with connect(self._control) as control:
+            control.execute(
+                "insert into demo_databases (name, created_at, created_by) values (%s, %s, %s)",
+                (name, now, actor),
+            )
+            control.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+        try:
+            with connect(self._url(name)) as db:
+                self._fill(db, name, actor)
+        except BaseException:
+            self._drop(name)
+            raise
+        with connect(self._control) as control:
+            control.execute("update demo_databases set ready = true where name = %s", (name,))
+        return DemoDatabase(name, now, actor)
+
+    def _fill(self, db: Db, name: str, actor: str) -> None:
+        migrate(db)
+        for email, person, role in (OFFICER, ADMINISTRATOR):
+            add_user(db, email, person, cast(Any, role))
+        result = read(self.fhir.fetch_clinic(), self._facts)
+        check_made_up(result.clinic)
+        record(
+            db,
+            at=self._clock.now(),
+            actor=actor,
+            action="demo.reset",
+            subject_type="demo",
+            subject_id=name,
+            details={"log_until": LOG_UNTIL.isoformat()},
+        )
+        kept = replace(result.clinic, accesses=tuple(a for a in result.clinic.accesses if a.at < LOG_UNTIL))
+        store_and_run(db, self._clock, ReadResult(kept, result.refused), self.fhir.base_url, self._facts)
+        summarise_open(db, self._clock, self.summariser, self._facts, actor=SYSTEM, workers=WORKERS)
+
+    def _drop(self, name: str) -> None:
+        try:
+            with connect(self._control) as control:
+                control.execute(
+                    sql.SQL("drop database if exists {} with (force)").format(sql.Identifier(name))
+                )
+                control.execute("delete from demo_databases where name = %s", (name,))
+        except psycopg.Error as error:  # left for the next start to drop
+            logging.getLogger(__name__).warning("dropping %s failed: %s", name, type(error).__name__)
+
+
+def _existing(db: Db) -> set[str]:
+    pattern = PREFIX.replace("_", "\\_") + "%"  # "_" alone would match any character
+    rows = db.execute("select datname from pg_database where datname like %s", (pattern,)).fetchall()
+    return {str(r["datname"]) for r in rows}

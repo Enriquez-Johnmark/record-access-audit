@@ -14,7 +14,6 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, R
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, ConfigDict
 
@@ -39,7 +38,7 @@ from record_access_audit.mail import Mailer
 from record_access_audit.model.client import Summariser
 from record_access_audit.people import User, user_by_id
 from record_access_audit.store.audit import record
-from record_access_audit.store.db import Db
+from record_access_audit.store.db import Db, open_pool
 from record_access_audit.store.queue import open_cases
 from record_access_audit.store.rule_sets import (
     RuleSetError,
@@ -149,13 +148,7 @@ def create_app(
     model: Summariser | None = None,
 ) -> FastAPI:
     clock = clock or SystemClock()
-    pool: ConnectionPool[Any] = ConnectionPool(
-        config.database_url,
-        kwargs={"autocommit": True, "row_factory": dict_row},
-        min_size=1,
-        max_size=8,
-        open=True,
-    )
+    pool = open_pool(config.database_url)
     origin = urlparse(config.base_url)
     secure = origin.scheme == "https"
 
