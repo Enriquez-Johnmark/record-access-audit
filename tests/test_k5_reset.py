@@ -75,7 +75,15 @@ def test_k5_resetting_replaces_the_whole_database_and_never_changes_an_append_on
 def test_k5_the_app_keeps_the_current_demo_when_it_starts_again(
     demo: Demo, db_url: str, demo_clock: FixedClock
 ) -> None:
+    # A migration added since the demo was made (here, the newest one, undone).
+    with connect(demo.url) as db:
+        db.execute("alter table summaries drop column source")
+        db.execute("delete from schema_migrations where name = '006_summary_source.sql'")
     again = make_demo(db_url, demo_clock, demo.fhir)
     again.open()
-    assert again.url == demo.url
-    again.close()
+    try:
+        assert again.url == demo.url
+        with connect(again.url) as db:
+            assert db.execute("select count(source) as n from summaries").fetchone() == {"n": 0}
+    finally:
+        again.close()

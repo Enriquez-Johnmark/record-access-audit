@@ -301,6 +301,8 @@ class Demo:
                 if r["ready"] and r["name"] in existing
             ]
             current = ready[-1] if ready else self._build("start")
+            with connect(self._url(current.name)) as db:
+                migrate(db)  # a migration released since this demo was made
             self._switch(current)
             for row in rows:
                 if row["name"] != current.name:
@@ -323,6 +325,12 @@ class Demo:
             return fresh
         finally:
             self._lock.release()
+
+    def read_clinic(self) -> ReadResult:
+        """The clinic from the demo's FHIR server, refused unless it is the made-up one (K7)."""
+        result = read(self.fhir.fetch_clinic(), self._facts)
+        check_made_up(result.clinic)
+        return result
 
     def next_reset_at(self) -> datetime | None:
         return self._current.created_at + self.settings.reset_cooldown if self._current else None
@@ -394,8 +402,7 @@ class Demo:
         migrate(db)
         for email, person, role in (OFFICER, ADMINISTRATOR):
             add_user(db, email, person, cast(Any, role))
-        result = read(self.fhir.fetch_clinic(), self._facts)
-        check_made_up(result.clinic)
+        result = self.read_clinic()
         record(
             db,
             at=self.clock.now(),

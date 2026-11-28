@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 
 from record_access_audit import demo as demo_mode
 from record_access_audit.activity import activity, timeline
-from record_access_audit.audit_run import fetch_and_run
+from record_access_audit.audit_run import fetch_and_run, store_and_run
 from record_access_audit.auth import (
     SESSION_HOURS,
     Mail,
@@ -383,8 +383,12 @@ def create_app(
     @app.post("/api/run")
     def run(user: AdminDep, db: DbDep) -> dict[str, Any]:
         try:
-            result = fetch_and_run(db, clock, FhirServer(config.fhir_url), config.facts, actor=user.email)
-        except FhirError as error:
+            if demo is None:
+                result = fetch_and_run(db, clock, FhirServer(config.fhir_url), config.facts, actor=user.email)
+            else:  # the demo takes in only the made-up clinic (K7)
+                read = demo.read_clinic()
+                result = store_and_run(db, clock, read, demo.fhir.base_url, config.facts, actor=user.email)
+        except (FhirError, demo_mode.MadeUpOnlyError) as error:
             raise HTTPException(502, f"The record system's FHIR server couldn't be read: {error}") from None
         summaries = summarise_open(db, clock, model, config.facts, actor=user.email, workers=workers)
         return {
