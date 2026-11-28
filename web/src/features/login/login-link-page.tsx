@@ -28,7 +28,7 @@ export function LoginLinkPage() {
     <CenteredLayout>
       <Card>
         <CardHeader>
-          <CardTitle>Log in</CardTitle>
+          <CardTitle className="font-heading text-xl font-semibold">Log in</CardTitle>
           <CardDescription>Press the button to finish logging in on this device.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">

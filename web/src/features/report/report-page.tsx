@@ -36,15 +36,17 @@ export function ReportPage() {
   if (me.data?.who === "user") return <Navigate to="/" replace />
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-4 px-4 py-3 md:px-8">
+      <header className="bg-shell text-shell-foreground">
+        <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3.5 md:px-8">
           <Logo />
           <Account who={me.data?.name} />
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6 md:px-8">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Who looked at your record</h1>
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6 md:px-8 md:py-8">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="font-heading text-[1.75rem] leading-tight font-semibold tracking-[-0.01em]">
+            Who looked at your record
+          </h1>
           <p className="text-sm text-muted-foreground">
             Each time someone at the clinic opened your chart, by their role and department.
           </p>

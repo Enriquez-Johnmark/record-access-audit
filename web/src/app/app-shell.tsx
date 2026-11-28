@@ -15,9 +15,10 @@ const run: NavItem = { to: "/", label: "Access log" }
 const rules: NavItem = { to: "/rules", label: "Rules" }
 const activity: NavItem = { to: "/activity", label: "Activity" }
 
-/** The privacy office's frame: a letterhead across the top (the product,
- *  then the clinic and who is logged in), the places beneath it, and the
- *  page below. A patient who lands here is taken to their report. */
+/** The privacy office's frame: a graphite band across the top (the product,
+ *  then the clinic and who is logged in), the places as tabs along its foot,
+ *  the current one white and joined to the white page below like a file's
+ *  tab. A patient who lands here is taken to their report. */
 export function AppShell() {
   const me = useMe()
   // Only an ended session means logging in again; anything else (a deploy, a
@@ -29,13 +30,13 @@ export function AppShell() {
   const items = user?.role === "administrator" ? [run, rules, activity] : [cases, rules, activity]
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="border-b bg-card">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 pt-3 md:px-8">
+      <header className="bg-shell text-shell-foreground">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-3 pb-2 md:px-8">
           <Logo />
           <Account who={user ? `${user.name}, ${user.role}` : undefined} />
         </div>
-        <nav aria-label="Places" className="mx-auto w-full max-w-6xl px-4 md:px-8">
-          <ul className="-mb-px flex gap-6 overflow-x-auto">
+        <nav aria-label="Places" className="mx-auto w-full max-w-6xl px-2 md:px-6">
+          <ul className="flex gap-1 overflow-x-auto pt-1">
             {items.map((item) => (
               <NavItemLink key={item.to} item={item} />
             ))}
@@ -62,10 +63,10 @@ function NavItemLink({ item }: { item: NavItem }) {
         to={item.to}
         aria-current={isActive ? "page" : undefined}
         className={cn(
-          "block border-b-2 py-3 text-sm whitespace-nowrap transition-colors",
+          "block rounded-t-md px-3 pt-2 pb-2.5 text-sm whitespace-nowrap transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-tag focus-visible:ring-inset",
           isActive
-            ? "border-primary font-medium text-foreground"
-            : "border-transparent text-muted-foreground hover:text-foreground"
+            ? "bg-background font-semibold text-foreground"
+            : "text-shell-muted hover:bg-shell-raised hover:text-shell-foreground"
         )}
       >
         {item.label}
@@ -82,16 +83,17 @@ export function Account({ who }: { who?: string }) {
   return (
     <div className="flex items-center gap-4">
       <div className="flex flex-col text-sm leading-tight sm:items-end">
-        <span className="font-medium">Example Valley Clinic (made up)</span>
+        <span className="font-semibold">Example Valley Clinic (made up)</span>
         {who ? (
-          <span className="text-xs text-muted-foreground">{who}</span>
+          <span className="text-xs text-shell-muted">{who}</span>
         ) : (
-          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-3 w-24 bg-shell-raised" />
         )}
       </div>
       <Button
         variant="outline"
         size="sm"
+        className="border-shell-border bg-transparent text-shell-foreground hover:bg-shell-raised hover:text-shell-foreground focus-visible:border-tag focus-visible:ring-tag/40"
         onClick={() => logOut.mutate()}
         disabled={logOut.isPending}
       >

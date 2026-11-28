@@ -33,7 +33,7 @@ export function LoginPage() {
     <CenteredLayout>
       <Card>
         <CardHeader>
-          <CardTitle>Log in</CardTitle>
+          <CardTitle className="font-heading text-xl font-semibold">Log in</CardTitle>
           <CardDescription>
             We'll email you a link. There's no password to remember.
           </CardDescription>
