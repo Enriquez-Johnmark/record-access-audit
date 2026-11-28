@@ -13,7 +13,7 @@ export function NotFoundPage() {
   return (
     <Empty>
       <EmptyHeader>
-        <EmptyTitle>Page not found</EmptyTitle>
+        <EmptyTitle className="font-heading text-xl font-semibold">Page not found</EmptyTitle>
         <EmptyDescription>
           This page doesn't exist, or it belongs to another clinic.
         </EmptyDescription>
