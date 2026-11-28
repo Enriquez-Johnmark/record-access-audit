@@ -6,7 +6,7 @@ Claude only for what isn't recorded yet. Every answer is untrusted until
 import hashlib
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from pydantic import ValidationError
 
@@ -29,6 +29,16 @@ class Summariser(Protocol):
     def answer(self, request: SummaryRequest) -> str:
         """The model's raw answer; `parse_summary` checks it before anything trusts it."""
         ...
+
+
+Source = Literal["live", "recorded"]
+
+
+@runtime_checkable
+class SaysSource(Protocol):
+    """A model that says whether an answer was written live or recorded."""
+
+    def source_of(self, request: SummaryRequest) -> Source | None: ...
 
 
 def parse_summary(raw: str) -> Summary | None:
@@ -69,6 +79,9 @@ class ClaudeSummariser:
             return ""
         return response.parsed_output.model_dump_json()
 
+    def source_of(self, request: SummaryRequest) -> Source | None:
+        return "live"
+
 
 class NotRecordedError(KeyError):
     """No recorded answer for this exact request: record again with the owner's key."""
@@ -106,6 +119,9 @@ class RecordedSummariser:
             return self._recordings[recording_key(request)]
         except KeyError:
             raise NotRecordedError(recording_key(request)) from None
+
+    def source_of(self, request: SummaryRequest) -> Source | None:
+        return "recorded"
 
 
 class RecordingSummariser:

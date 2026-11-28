@@ -17,7 +17,7 @@ from record_access_audit.core.facts import case_facts
 from record_access_audit.core.records import CLINIC_TIME_ZONE, ClinicFacts
 from record_access_audit.core.rules import Flag, RuleCode, RuleSet
 from record_access_audit.core.summary import Summary
-from record_access_audit.model.client import Summariser, parse_summary, recording_key
+from record_access_audit.model.client import SaysSource, Source, Summariser, parse_summary, recording_key
 from record_access_audit.model.request import SummaryRequest
 from record_access_audit.store.audit import SYSTEM, record
 from record_access_audit.store.clinic import load_clinic
@@ -37,6 +37,7 @@ class StoredSummary:
     summary: Summary | None  # set only when shown
     problems: list[dict[str, str]]
     written_at: datetime
+    source: Source | None  # written live or Claude's recorded answer; None when the model didn't say
 
 
 def _case(db: Db, case_id: int) -> tuple[CaseKey, list[Flag]]:
@@ -84,6 +85,7 @@ def _store(
     facts: list[str],
     case_ids: frozenset[str],
     actor: str,
+    source: Source | None,
 ) -> Status:
     summary = parse_summary(raw)
     problems = check(summary, facts, case_ids) if summary is not None else []
@@ -91,7 +93,7 @@ def _store(
     with transaction(db):
         db.execute(
             "insert into summaries (case_id, model, request_hash, facts, answer, status, problems,"
-            " written_at) values (%s, %s, %s, %s, %s, %s, %s, %s)",
+            " written_at, source) values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 case_id,
                 model,
@@ -111,6 +113,7 @@ def _store(
                     ]
                 ),
                 clock.now(),
+                source,
             ),
         )
         record(
@@ -120,7 +123,11 @@ def _store(
             action=f"summary.{'written' if status == 'shown' else status}",
             subject_type="case",
             subject_id=str(case_id),
-            details={"model": model, "problems": [f"{p.check.value}: {p.found}" for p in problems]},
+            details={
+                "model": model,
+                "source": source,
+                "problems": [f"{p.check.value}: {p.found}" for p in problems],
+            },
         )
     return status
 
@@ -169,13 +176,16 @@ def summarise_open(
             continue
         key, _ = _case(db, case_id)
         case_ids = frozenset(i for i in (key.staff, key.patient) if i)
-        counts[_store(db, clock, case_id, model.model, request, raw, case_facts_now, case_ids, actor)] += 1
+        source = model.source_of(request) if isinstance(model, SaysSource) else None
+        counts[
+            _store(db, clock, case_id, model.model, request, raw, case_facts_now, case_ids, actor, source)
+        ] += 1
     return dict(counts)
 
 
 def latest_summary(db: Db, case_id: int) -> StoredSummary | None:
     row = db.execute(
-        "select id, model, request_hash, facts, answer, status, problems, written_at from summaries"
+        "select id, model, request_hash, facts, answer, status, problems, written_at, source from summaries"
         " where case_id = %s order by id desc limit 1",
         (case_id,),
     ).fetchone()
@@ -191,4 +201,5 @@ def latest_summary(db: Db, case_id: int) -> StoredSummary | None:
         summary=Summary.model_validate(row["answer"]) if status == "shown" else None,
         problems=cast(list[dict[str, str]], row["problems"]),
         written_at=cast(datetime, row["written_at"]),
+        source=cast("Source | None", row["source"]),
     )
