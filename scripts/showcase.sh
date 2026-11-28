@@ -17,7 +17,7 @@ uv run -q record-access-audit migrate >/dev/null
 uv run -q record-access-audit add-user --email privacy@clinic.example.test --name "Alex Example" --role "privacy officer" >/dev/null
 uv run -q record-access-audit add-user --email admin@clinic.example.test --name "Example Administrator" --role administrator >/dev/null
 uv run -q record-access-audit load-made-up >/dev/null
-curl -s -X DELETE http://127.0.0.1:8025/api/v1/messages >/dev/null
+curl -s -X DELETE "${MAILPIT_URL:-http://127.0.0.1:8025}/api/v1/messages" >/dev/null
 
 OWNER_ANTHROPIC_API_KEY= uv run -q record-access-audit serve --recorded >showcase-server.log 2>&1 &
 server=$!
