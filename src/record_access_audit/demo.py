@@ -3,10 +3,36 @@ email may go, live Claude with a daily limit, and Reset demo, which replaces
 the whole demo database because six of its tables are append-only."""
 
 import ipaddress
-from collections.abc import Mapping
+import threading
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
+
+from record_access_audit.clock import Clock
+from record_access_audit.core.records import CLINIC_TIME_ZONE
+from record_access_audit.model.client import Source, Summariser, recording_key
+from record_access_audit.model.request import SummaryRequest
+from record_access_audit.store.db import Db, connect
+
+TZ = ZoneInfo(CLINIC_TIME_ZONE)
+
+# The demo's bookkeeping, in the control database (DATABASE_URL): which demo
+# database is current, and the day's count of live Claude calls. Not the
+# demo's own data, which lives in a database of its own.
+CONTROL_TABLES = """
+create table if not exists demo_databases (
+    name text primary key,
+    created_at timestamptz not null,
+    created_by text not null,
+    ready boolean not null default false
+);
+create table if not exists demo_live_calls (
+    day date primary key,
+    calls integer not null
+);
+"""
 
 
 class DemoConfigError(ValueError):
@@ -65,3 +91,78 @@ def _loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def clinic_day(at: datetime) -> date:
+    return at.astimezone(TZ).date()
+
+
+def ensure_control(db: Db) -> None:
+    db.execute(CONTROL_TABLES)  # type: ignore[arg-type]  # our own fixed statements
+
+
+class LiveLimit:
+    """The day's live Claude calls, counted in the control database on the
+    Clock's day in the clinic's time zone, so a restart can't reset it (K4)."""
+
+    def __init__(self, control_url: str, clock: Clock, per_day: int) -> None:
+        self._url = control_url
+        self._clock = clock
+        self.per_day = per_day
+        with connect(control_url) as db:
+            ensure_control(db)
+
+    def take(self) -> bool:
+        """Counts one live call if the day's limit allows it."""
+        if self.per_day <= 0:
+            return False
+        with connect(self._url) as db:
+            row = db.execute(
+                "insert into demo_live_calls (day, calls) values (%s, 1)"
+                " on conflict (day) do update set calls = demo_live_calls.calls + 1"
+                " where demo_live_calls.calls < %s returning calls",
+                (clinic_day(self._clock.now()), self.per_day),
+            ).fetchone()
+        return row is not None
+
+    def used(self) -> int:
+        with connect(self._url) as db:
+            row = db.execute(
+                "select calls from demo_live_calls where day = %s", (clinic_day(self._clock.now()),)
+            ).fetchone()
+        return int(row["calls"]) if row else 0  # type: ignore[arg-type]
+
+
+class DemoSummariser:
+    """Live Claude while the day's limit allows; otherwise, or when the live
+    call fails, Claude's recorded answer for the same request (K4). With
+    neither, the error stands and the case shows its facts alone (C3)."""
+
+    def __init__(self, live: Summariser | None, recorded: Summariser, take: Callable[[], bool]) -> None:
+        self._live = live
+        self._recorded = recorded
+        self._take = take
+        self._sources: dict[str, Source] = {}
+        self._lock = threading.Lock()
+        self.model = recorded.model
+
+    def answer(self, request: SummaryRequest) -> str:
+        if self._live is not None and self._take():
+            try:
+                raw = self._live.answer(request)
+            except Exception:  # an API error or a timeout: the recorded answer instead
+                raw = ""
+            if raw:
+                self._note(request, "live")
+                return raw
+        raw = self._recorded.answer(request)
+        self._note(request, "recorded")
+        return raw
+
+    def source_of(self, request: SummaryRequest) -> Source | None:
+        with self._lock:
+            return self._sources.get(recording_key(request))
+
+    def _note(self, request: SummaryRequest, source: Source) -> None:
+        with self._lock:
+            self._sources[recording_key(request)] = source
