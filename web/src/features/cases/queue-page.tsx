@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatDate, formatDateTime } from "@/lib/dates"
 import { outcomeLabel } from "@/lib/labels"
 import { useDecided, useQueue } from "@/features/cases/queries"
+import { TryThis } from "@/features/demo/try-this"
 
 /** B5: every open case, in the order the clinic's rules weigh it (heaviest
  *  first, then the oldest); none is hidden or closed however old it is. */
@@ -33,6 +34,11 @@ export function QueuePage() {
         title="Cases"
         description="Looks at patients' records the clinic's rules call unusual. Code flags them; you decide."
       />
+      <TryThis>
+        Open the case at the top. Code flagged it by the clinic's rules; Claude's summary cites the
+        numbered facts, and code checked every sentence before you see it. Then record your decision
+        with a reason: only you can decide.
+      </TryThis>
       <Tabs defaultValue="open">
         <TabsList>
           <TabsTrigger value="open">Open{queue.data ? ` (${queue.data.length})` : ""}</TabsTrigger>

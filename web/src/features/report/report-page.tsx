@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { formatDateTime } from "@/lib/dates"
+import { TryThis } from "@/features/demo/try-this"
 
 /** A4: a patient's own access report: each time their chart was opened, by
  *  the staff member's role and department, never their name. */
@@ -51,6 +52,11 @@ export function ReportPage() {
             Each time someone at the clinic opened your chart, by their role and department.
           </p>
         </div>
+        <TryThis>
+          This is what a made-up patient sees: each time his chart was opened, by role and
+          department, never by name. The privacy officer sees the same looks as a case, because the
+          nurse who opened it lives at his address.
+        </TryThis>
         {report.isPending ? (
           <Skeleton className="h-48 w-full" />
         ) : report.isError ? (

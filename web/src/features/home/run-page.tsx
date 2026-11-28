@@ -6,11 +6,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { useRun } from "@/features/cases/queries"
+import { useDemo } from "@/features/demo/queries"
+import { LiveNote, TryThis } from "@/features/demo/try-this"
+import { formatDate } from "@/lib/dates"
 
 /** The administrator reads the record system's access log from the clinic's
  *  FHIR server; the rules run on what is new, and each new case is summarised. */
 export function RunPage() {
   const run = useRun()
+  const demo = useDemo()
   const result = run.data
   const summaries = result ? Object.entries(result.summaries) : []
   return (
@@ -28,6 +32,13 @@ export function RunPage() {
           Read the log and run the rules
         </Button>
       </PageHeader>
+      <TryThis>
+        Press Read the log and run the rules. This demo has read the log up to{" "}
+        {demo.data ? formatDate(demo.data.log_until) : "late October"}; reading the rest flags more
+        cases, and Claude summarises each one. Then log out and enter as the privacy officer to work
+        them.
+      </TryThis>
+      <LiveNote />
       {run.isError ? <SaveError error={run.error} /> : null}
       {result ? (
         <Alert>

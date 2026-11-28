@@ -269,8 +269,13 @@ function Summary({ summary, lit }: { summary: StoredSummary | null; lit: Lit }) 
         </>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Written by {summary.model} and passed every check: each sentence cites the facts it rests
-        on, every number comes from them, and nothing decides, accuses or names clinical content.
+        {summary.source === "live"
+          ? `Written live by ${summary.model}`
+          : summary.source === "recorded"
+            ? `Claude's recorded answer (${summary.model}) for these exact facts, not written live,`
+            : `Written by ${summary.model}`}{" "}
+        and passed every check: each sentence cites the facts it rests on, every number comes from
+        them, and nothing decides, accuses or names clinical content.
       </p>
     </section>
   )

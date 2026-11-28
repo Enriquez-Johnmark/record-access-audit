@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { api } from "@/api/client"
 import type { CaseDetail, DecidedRow, Decision, Outcome, QueueRow, RunResult } from "@/api/types"
-import { caseKeys } from "@/app/query-keys"
+import { caseKeys, demoKeys } from "@/app/query-keys"
 
 export function useQueue() {
   return useQuery({
@@ -44,6 +44,11 @@ export function useRun() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => api<RunResult>("POST", "/api/run"),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: caseKeys.all() }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: caseKeys.all() }),
+        // The demo's count of the day's live summaries.
+        queryClient.invalidateQueries({ queryKey: demoKeys.status() }),
+      ]),
   })
 }
