@@ -1,6 +1,6 @@
 # Spec: Record Access Audit
 
-The single source for spec decisions. The brief is `brief.md`. Status: **complete** (decided 2026-11-11 under the owner's standing approval; `docs/decisions.md`), with 34 acceptance criteria; the public live demo (M7, decided 2026-11-28) adds 8 more, 42 in all.
+The single source for spec decisions. The brief is `brief.md`. Status: **complete** (decided 2026-11-11 under the owner's standing approval; `docs/decisions.md`), with 34 acceptance criteria; the public live demo (M7, decided 2026-11-28) adds 8 more, and its demo login (2026-11-29) one more, 43 in all.
 
 ## Words
 
@@ -131,7 +131,7 @@ It never claims to catch real snooping.
 Decided 2026-11-28 (`docs/decisions.md`): the app goes live at `audit.johnmark.tech` so a visitor can click in and try it, with live Claude on the owner's key, demo accounts, the made-up clinic only, and a reset.
 
 - **Demo mode** is off unless `DEMO_MODE=1`. Outside it nothing below exists, and logins are by emailed link as before.
-- **Entering:** the login page offers the three demo accounts, each with one "Enter" button instead of an emailed link the visitor can't receive: the **privacy officer** (Alex Example: the cases, Claude's checked summaries, the decisions, the rules), the **administrator** (reads the log and runs the rules; the activity log) and a made-up **patient**, Aaron Quintero (`P-289`, whose chart a nurse living at his address opened three times), for the patient access report. Each entry is logged like a login. Nothing else in the app is emailed, so nothing else needs a demo-only view.
+- **Demo accounts** (amended 2026-11-29; until then one "Enter" button each): the login page has an email and password form instead of the emailed link the visitor can't receive, and beneath it the three demo accounts, each showing its role, email and the demo password: the **privacy officer** (Alex Example, `privacy@clinic.example.test`: the cases, Claude's checked summaries, the decisions, the rules), the **administrator** (`admin@clinic.example.test`: reads the log and runs the rules; the activity log) and a made-up **patient**, Aaron Quintero (`P-289`, `aaron.quintero.p289@example.test`, whose chart a nurse living at his address opened three times), for the patient access report. Choosing an account fills the form; "Log in" enters, with no email sent. The password is the operator's setting (`DEMO_PASSWORD`, by default `made-up-data`), shown to everyone because it opens only made-up data. Each login is logged, marked as the demo's. Nothing else in the app is emailed, so nothing else needs a demo-only view.
 - **No email to anyone:** demo mode refuses to start unless email goes to a Mailpit on this computer (or a single-name host beside it, such as a Compose service) or nowhere.
 - **Every page** shows a banner, "Demo: made-up patients, made-up clinic.", with a "Reset demo" control, and the first page after entering says what to try next: for the administrator, "Read the log and run the rules"; for the privacy officer, the heaviest case with Claude's checked summary and a decision; for the patient, their report.
 - **A fresh demo** has the made-up log read **up to the end of Tuesday 27 October** (21 cases, each summarised), so the privacy officer has cases to work at once and the administrator's read takes in the rest (13 more cases, summarised as they arrive). Every case's facts at the cut-off are the same as in the full log, so Claude's recorded answers cover both.
@@ -207,10 +207,11 @@ Each criterion has tests whose names start with its ID, e.g. `test_b3_a_search_l
 ### K. The live demo
 
 - **K1** Demo mode is off unless `DEMO_MODE=1`; outside it no demo route exists and logins are by emailed link as before.
-- **K2** In demo mode the privacy officer, the administrator and a made-up patient each enter with one click and no email, and each entry is logged.
+- **K2** In demo mode the login page lists the three demo accounts, the privacy officer, the administrator and a made-up patient, each with its email and the demo password (`DEMO_PASSWORD`); choosing one fills the form, and logging in with that pair enters with no email, and each login is logged. (Amended 2026-11-29; it was one "Enter" button each.)
 - **K3** Demo mode refuses to start unless email goes to a Mailpit on this computer or nowhere.
 - **K4** Live summaries are limited per day, counted on the Clock's day; past the limit, or when Claude fails, the recorded answer for the same facts is used, and each summary records and shows whether it was written live or recorded.
 - **K5** Resetting the demo replaces its whole database: a new one is migrated, loaded with the made-up log up to the cut-off, run through the rules and summarised, the app switches to it and drops the old one, and no append-only row is changed or deleted.
 - **K6** A reset within the cooldown is refused, saying when the next is possible; the demo resets itself each night, from the Clock.
 - **K7** A reset takes in only the made-up clinic: a FHIR server holding anyone else is refused, and the demo stays as it was.
 - **K8** After a reset, the administrator's read takes in the rest of the log, and its new cases are summarised several at a time.
+- **K9** A demo login whose email and password don't match a demo account is refused with "That email and password don't match a demo account.", compared in constant time and without reading the database. (Added 2026-11-29.)

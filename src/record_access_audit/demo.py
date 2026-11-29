@@ -2,12 +2,14 @@
 email may go, live Claude with a daily limit, and Reset demo, which replaces
 the whole demo database because six of its tables are append-only."""
 
+import hashlib
+import hmac
 import ipaddress
 import logging
 import secrets
 import threading
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
 from functools import cache
 from typing import Any, cast
@@ -17,6 +19,7 @@ from zoneinfo import ZoneInfo
 import psycopg
 from psycopg import sql
 from psycopg_pool import ConnectionPool
+from pydantic import SecretStr
 
 from record_access_audit.audit_run import store_and_run
 from record_access_audit.clock import Clock
@@ -44,6 +47,15 @@ PREFIX = "raa_demo_"
 OFFICER = ("privacy@clinic.example.test", "Alex Example", "privacy officer")
 ADMINISTRATOR = ("admin@clinic.example.test", "Example Administrator", "administrator")
 PATIENT = "P-289"
+PATIENT_EMAIL = "aaron.quintero.p289@example.test"  # his address in the made-up clinic
+# Each demo account's address, by its name. All three log in with the demo
+# password, which the login page shows: it opens only made-up data (K2).
+ACCOUNTS: dict[str, str] = {
+    "privacy-officer": OFFICER[0],
+    "administrator": ADMINISTRATOR[0],
+    "patient": PATIENT_EMAIL,
+}
+DEFAULT_PASSWORD = "made-up-data"  # noqa: S105  # published: it opens only made-up data
 # Live summaries asked for at a time.
 WORKERS = 8
 
@@ -73,6 +85,8 @@ class DemoSettings:
     daily_summaries: int = 200  # live Claude summaries a day, on the Clock's day in the clinic's time zone
     reset_cooldown: timedelta = timedelta(minutes=10)  # between one reset and the next
     nightly_hour: int = 3  # the hour of the nightly reset, in the clinic's time zone
+    # The demo accounts' password (K2). Shown on the login page, but kept out of logs all the same.
+    password: SecretStr = field(default_factory=lambda: SecretStr(DEFAULT_PASSWORD))
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "DemoSettings":
@@ -80,6 +94,7 @@ class DemoSettings:
             daily_summaries=_whole(env, "DEMO_DAILY_SUMMARIES", 200, 0, 100_000),
             reset_cooldown=timedelta(minutes=_whole(env, "DEMO_RESET_COOLDOWN_MINUTES", 10, 0, 24 * 60)),
             nightly_hour=_whole(env, "DEMO_NIGHTLY_RESET_HOUR", 3, 0, 23),
+            password=SecretStr(env.get("DEMO_PASSWORD", "").strip() or DEFAULT_PASSWORD),
         )
 
 
@@ -94,6 +109,26 @@ def _whole(env: Mapping[str, str], name: str, default: int, low: int, high: int)
     if not low <= value <= high:
         raise DemoConfigError(f"{name} must be from {low} to {high}, not {value}")
     return value
+
+
+def demo_account(email: str, password: str, demo_password: SecretStr) -> str | None:
+    """The demo account that `email` and `password` log in to, if any (K2, K9).
+    The address is read as a visitor might type it (any case, spaces around
+    it). Every comparison is made, each in constant time, so the answer takes
+    as long whichever part is wrong; nothing is read from the database."""
+    typed = email.strip().lower()
+    password_matches = _same(password, demo_password.get_secret_value())
+    found: str | None = None
+    for account, address in ACCOUNTS.items():
+        if _same(typed, address) and found is None:
+            found = account
+    return found if password_matches else None
+
+
+def _same(a: str, b: str) -> bool:
+    """Whether `a` and `b` are the same, in time that depends on neither where
+    they differ nor their lengths: their SHA-256 digests are compared."""
+    return hmac.compare_digest(hashlib.sha256(a.encode()).digest(), hashlib.sha256(b.encode()).digest())
 
 
 def mail_target(mailpit_url: str | None) -> str | None:

@@ -18,7 +18,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SecretStr
 
 from record_access_audit import demo as demo_mode
 from record_access_audit.activity import activity, timeline
@@ -71,6 +71,12 @@ class AppConfig:
 class LoginBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str
+
+
+class DemoLoginBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str
+    password: SecretStr  # kept out of any log or error
 
 
 class DecisionBody(BaseModel):
@@ -481,14 +487,26 @@ def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: boo
         next_at = demo.next_reset_at()
         return {
             "accounts": [
-                {"account": "privacy-officer", "name": demo_mode.OFFICER[1], "role": "Privacy officer"},
-                {"account": "administrator", "name": demo_mode.ADMINISTRATOR[1], "role": "Administrator"},
+                {
+                    "account": "privacy-officer",
+                    "name": demo_mode.OFFICER[1],
+                    "role": "Privacy officer",
+                    "email": demo_mode.OFFICER[0],
+                },
+                {
+                    "account": "administrator",
+                    "name": demo_mode.ADMINISTRATOR[1],
+                    "role": "Administrator",
+                    "email": demo_mode.ADMINISTRATOR[0],
+                },
                 {
                     "account": "patient",
                     "name": f"{patient['given']} {patient['family']}" if patient else "A made-up patient",
                     "role": "Patient",
+                    "email": demo_mode.PATIENT_EMAIL,
                 },
             ],
+            "password": demo.settings.password.get_secret_value(),
             "log_until": (demo_mode.LOG_UNTIL - timedelta(days=1)).date().isoformat(),
             "live": {
                 "on": demo.live_on,
@@ -506,11 +524,9 @@ def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: boo
             },
         }
 
-    @app.post("/api/demo/enter/{account}")
-    def enter(account: str, db: DbDep) -> Response:
-        """K2: one click and no email; the login is logged, marked as the demo's."""
-        if account not in DEMO_ACCOUNTS:
-            raise HTTPException(404, "no such demo account")
+    def enter(db: Db, account: str) -> Response:
+        """Starts a session as the demo account, with no email; the login is
+        logged, marked as the demo's."""
         who, key = DEMO_ACCOUNTS[account]
         if who == "user":
             row = db.execute("select id from users where email = %s", (key,)).fetchone()
@@ -524,6 +540,22 @@ def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: boo
         response = JSONResponse({"who": session.who})
         _set_session(response, secret, secure)
         return response
+
+    @app.post("/api/demo/enter/{account}")
+    def enter_with_one_click(account: str, db: DbDep) -> Response:
+        if account not in DEMO_ACCOUNTS:
+            raise HTTPException(404, "no such demo account")
+        return enter(db, account)
+
+    @app.post("/api/demo/login")
+    def demo_login(body: DemoLoginBody, state: StateDep) -> Response:
+        """K2, K9: a demo account's email and the demo password, checked
+        before any database read; anything else is refused."""
+        account = demo_mode.demo_account(body.email, body.password.get_secret_value(), demo.settings.password)
+        if account is None:
+            raise HTTPException(401, "That email and password don't match a demo account.")
+        with state.pool.connection() as conn:
+            return enter(cast(Db, conn), account)
 
     @app.post("/api/demo/reset")
     def reset() -> Response:

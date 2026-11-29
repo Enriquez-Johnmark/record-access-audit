@@ -71,6 +71,8 @@ Read only through an injected `Clock`; ruff bans `datetime.now`, `datetime.utcno
 
 `demo.py`, used only when `DEMO_MODE=1`. The demo has one clinic and no tenant column, and six of its tables are append-only by trigger, so a reset can't make a fresh clinic beside the old one or delete rows: it **replaces the whole demo database**. `DATABASE_URL` then names a small control database holding only the demo's bookkeeping (which demo database is current, when it was made, and the day's count of live Claude calls); each demo runs in a database of its own, `raa_demo_<time>_<random>`, created beside it (so the role needs `CREATEDB`). A reset creates and migrates a new one, adds the demo accounts, reads the made-up clinic from FHIR (refusing anything the generator didn't write), keeps the log up to the cut-off, runs the rules, writes the summaries, then switches the app's connection pool to it and drops the old database. A failed reset drops its half-made database and leaves the current one serving. The nightly reset is a thread that asks the Clock once a minute.
 
+The demo accounts log in at `POST /api/demo/login` with a fixed address each and the demo password (`DEMO_PASSWORD`): `demo_account` compares every address and the password by their SHA-256 digests with `hmac.compare_digest`, before any database read, so a wrong pair costs nothing and takes as long whichever part is wrong (K9); a right one starts a session as that account in the current demo database (K2).
+
 Summaries in the demo go through a `DemoSummariser`: live Claude while the day's limit allows (an atomic counter in the control database), else the recorded answer for the same request. `summarise_open` asks for several summaries at a time and stores them one by one, as before.
 
 ## Checks before every commit
@@ -87,6 +89,6 @@ Summaries in the demo go through a `DemoSummariser`: live Claude while the day's
 | M4 | Logins, decisions, the rules page and the activity log, with the privacy officer's pages | B6, E1–E4, G1–G3, H1 | done (2026-11-11) |
 | M5 | The patient access report and measurement: Claude's recorded summaries, the report | A4, I3 | done (2026-11-11) |
 | M6 | Showcase: README, screenshots, walkthrough video, portfolio page | none | done (2026-11-11, `docs/showcase/`) |
-| M7 | The public live demo: demo accounts, live Claude with a daily limit, Reset demo by replacing the demo database | K1–K8 | done (2026-11-28, `docs/evidence/m7.html`) |
+| M7 | The public live demo: demo accounts (an email and the demo password since 2026-11-29), live Claude with a daily limit, Reset demo by replacing the demo database | K1–K9 | done (2026-11-28, `docs/evidence/m7.html`; K9 added 2026-11-29) |
 
 Each milestone ends with a code review and an evidence page.
