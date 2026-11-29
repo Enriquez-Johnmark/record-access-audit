@@ -15,7 +15,7 @@ Each gate needs the owner's explicit "yes"; an approval for one phase never carr
 | 3. Spec & acceptance criteria | done, approved 2026-11-11 under the standing approval (`docs/product/spec.md`, 34 criteria) |
 | 4. Architecture | done, approved 2026-11-11 under the standing approval (`docs/architecture.md`) |
 | 5. Build | done (2026-11-11), approved 2026-11-11: M1–M6, all 34 criteria proven (`docs/evidence/m5.html`, `docs/showcase/`) |
-| 6. Public live demo | done (2026-11-28), approved 2026-11-28: M7, demo mode for `audit.johnmark.tech`, all 42 criteria proven (`docs/evidence/m7.html`, README "Live demo"); since 2026-11-29 its accounts log in with an email and the demo password (K2 amended, K9; 43 criteria); the server set-up is a separate task |
+| 6. Public live demo | done (2026-11-28), approved 2026-11-28: M7, demo mode for `audit.johnmark.tech`, since 2026-11-29 its accounts log in with an email and the demo password (K2 amended, K9); all 43 criteria proven (`docs/evidence/m7.html`, README "Live demo"); the server set-up is a separate task |
 
 Code follows the build order in `docs/architecture.md`, one milestone at a time; each ends with a code review and an evidence page.
 
