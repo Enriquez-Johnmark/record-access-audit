@@ -22,7 +22,7 @@ const schema = z.object({
 type LoginRequest = z.infer<typeof schema>
 
 /** H1: asking for a login link, for the privacy office and patients alike. The answer is the same whether or not
- *  the address has an account. In demo mode, the demo accounts instead (K2). */
+ *  the address has an account. In demo mode, the demo accounts' email and password instead (K2). */
 export function LoginPage() {
   const form = useForm<LoginRequest>({
     resolver: zodResolver(schema),
@@ -41,7 +41,7 @@ export function LoginPage() {
     )
   if (demo.data)
     return (
-      <CenteredLayout>
+      <CenteredLayout width="wide">
         <DemoLogin status={demo.data} />
       </CenteredLayout>
     )

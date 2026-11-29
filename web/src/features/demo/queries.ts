@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 
 import { api, ApiError } from "@/api/client"
-import type { DemoAccount, DemoStatus } from "@/api/types"
+import type { DemoLoginRequest, DemoStatus } from "@/api/types"
 import { demoKeys } from "@/app/query-keys"
 
 /** The demo's status, or null outside demo mode (the API has no such route). */
@@ -22,11 +22,12 @@ export function useDemo() {
   })
 }
 
-/** K2: one click and no email. A new page load, so every query starts afresh. */
-export function useEnter() {
+/** K2: logs in with a demo account's email and the demo password, with no
+ *  email; the API refuses any other pair (K9). A new page load, so every
+ *  query starts afresh. */
+export function useDemoLogin() {
   return useMutation({
-    mutationFn: (account: DemoAccount) =>
-      api<{ who: string }>("POST", `/api/demo/enter/${account}`),
+    mutationFn: (login: DemoLoginRequest) => api<{ who: string }>("POST", "/api/demo/login", login),
     onSuccess: ({ who }) => location.assign(who === "patient" ? "/report" : "/"),
   })
 }

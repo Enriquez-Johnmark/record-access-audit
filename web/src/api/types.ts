@@ -136,7 +136,9 @@ export interface RunResult {
 
 /** The public live demo (only in demo mode; the API answers 404 otherwise). */
 export interface DemoStatus {
-  accounts: { account: DemoAccount; name: string; role: string }[]
+  accounts: DemoAccountView[]
+  /** The demo accounts' password, shown to everyone: it opens only made-up data. */
+  password: string
   /** The last day of the log a fresh demo has read. */
   log_until: string
   live: { on: boolean; used: number; limit: number; model: string }
@@ -152,3 +154,17 @@ export interface DemoStatus {
 }
 
 export type DemoAccount = "privacy-officer" | "administrator" | "patient"
+
+/** A demo account a visitor can log in with (K2). */
+export interface DemoAccountView {
+  account: DemoAccount
+  name: string
+  role: string
+  email: string
+}
+
+/** Logging in to the demo with a demo account's email and the demo password (K2, K9). */
+export interface DemoLoginRequest {
+  email: string
+  password: string
+}
