@@ -61,7 +61,15 @@ Any real use would need a model provider that signs a business associate agreeme
 
 ## Live demo
 
-A public demo mode for `audit.johnmark.tech` (M7, criteria `k1`–`k8`), off unless `DEMO_MODE=1`. The login page then offers three made-up accounts, each entered with one click: the **privacy officer** (cases with Claude's checked summaries, decisions, rules), the **administrator** ("Read the log and run the rules", the activity log) and a **patient**, Aaron Quintero, for the access report. A banner on every page says it's made up and has **Reset demo**.
+A public demo mode for `audit.johnmark.tech` (M7, criteria `k1`–`k9`), off unless `DEMO_MODE=1`. The login page then has an email and password form, and beneath it three made-up demo accounts, each showing its email and the demo password; choosing one fills the form, and "Log in" enters:
+
+| Account | Email | Password |
+|---|---|---|
+| **Privacy officer**, Alex Example: cases with Claude's checked summaries, decisions, rules | `privacy@clinic.example.test` | `made-up-data` |
+| **Administrator**: "Read the log and run the rules", the activity log | `admin@clinic.example.test` | `made-up-data` |
+| **Patient**, Aaron Quintero (`P-289`): who opened his chart, by role | `aaron.quintero.p289@example.test` | `made-up-data` |
+
+The password is published on purpose: it opens only the made-up clinic. Any other pair is refused, compared in constant time before any database read. A banner on every page after logging in says it's made up and has **Reset demo**.
 
 - **A fresh demo** has the made-up log read up to Tuesday 27 October: 21 cases, each summarised. The administrator's read brings in the rest: 13 more cases, summarised as they arrive.
 - **Live Claude** writes the summaries with the owner's key, several at a time, up to a daily limit; past it, or if a call fails or takes over 30 seconds, a summary is Claude's recorded answer for the same facts, and the page says which. Set a monthly spending limit on the key in the Anthropic Console as well.
@@ -72,6 +80,7 @@ A public demo mode for `audit.johnmark.tech` (M7, criteria `k1`–`k8`), off unl
 |---|---|---|
 | `DEMO_MODE` | off | `1` turns the demo on. |
 | `OWNER_ANTHROPIC_API_KEY` | none | **Secret.** The owner's Claude API key (never `ANTHROPIC_API_KEY`). Without it, or with `serve --recorded`, every summary is a recorded answer. |
+| `DEMO_PASSWORD` | `made-up-data` | The demo accounts' password, shown on the login page (it opens only made-up data); never logged. |
 | `DEMO_DAILY_SUMMARIES` | `200` | Live Claude summaries a day, counted on the clinic's day (America/Chicago). `0` turns live Claude off. |
 | `DEMO_RESET_COOLDOWN_MINUTES` | `10` | Time between one reset and the next, for everyone. |
 | `DEMO_NIGHTLY_RESET_HOUR` | `3` | The hour of the nightly reset, in the clinic's time zone. |
