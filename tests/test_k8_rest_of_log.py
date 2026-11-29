@@ -9,7 +9,7 @@ from record_access_audit.made_up.generate import generate
 from record_access_audit.model.request import MODEL, SummaryRequest
 from record_access_audit.store.db import Db
 from record_access_audit.summaries import summarise_open
-from tests.support.api import demo_api
+from tests.support.api import demo_api, demo_log_in
 from tests.support.demo import make_demo
 from tests.support.stored import stored
 
@@ -62,7 +62,7 @@ def test_k8_after_a_reset_the_administrators_read_takes_in_the_rest_and_summaris
     demo.open()
     try:
         client = demo_api(db_url, demo)
-        client.post("/api/demo/enter/administrator")
+        demo_log_in(client, "administrator")
         run = client.post("/api/run").json()
         assert (run["new_cases"], run["summaries"]) == (13, {"shown": 13})
         assert live.most > 1

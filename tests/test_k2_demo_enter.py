@@ -45,6 +45,13 @@ def test_k2_each_demo_account_logs_in_with_its_email_and_the_demo_password_and_n
     assert [look["role"] for look in report["looks"]] == ["nurse", "nurse", "nurse"]
 
 
+def test_k2_the_one_click_entry_is_gone(demo: Demo, db_url: str) -> None:
+    client = demo_api(db_url, demo)
+    for account in ("privacy-officer", "administrator", "patient"):
+        assert client.post(f"/api/demo/enter/{account}").status_code == 404
+    assert client.get("/api/me").status_code == 401
+
+
 def test_k2_the_patients_demo_address_is_his_address_in_the_made_up_clinic(demo: Demo) -> None:
     with demo.pool.connection() as conn:
         row = conn.execute("select email from patients where id = 'P-289'").fetchone()

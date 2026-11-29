@@ -467,7 +467,7 @@ def _nightly(demo: "demo_mode.Demo", stop: threading.Event) -> None:
             logging.getLogger(__name__).warning("the nightly demo reset failed: %s", error)
 
 
-# The demo's accounts, by the name in their Enter button's address.
+# Who each demo account is: a user by their address, or the patient by his record.
 DEMO_ACCOUNTS: dict[str, tuple[Who, str]] = {
     "privacy-officer": ("user", demo_mode.OFFICER[0]),
     "administrator": ("user", demo_mode.ADMINISTRATOR[0]),
@@ -540,12 +540,6 @@ def _demo_routes(app: FastAPI, demo: "demo_mode.Demo", clock: Clock, secure: boo
         response = JSONResponse({"who": session.who})
         _set_session(response, secret, secure)
         return response
-
-    @app.post("/api/demo/enter/{account}")
-    def enter_with_one_click(account: str, db: DbDep) -> Response:
-        if account not in DEMO_ACCOUNTS:
-            raise HTTPException(404, "no such demo account")
-        return enter(db, account)
 
     @app.post("/api/demo/login")
     def demo_login(body: DemoLoginBody, state: StateDep) -> Response:

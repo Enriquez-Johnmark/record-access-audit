@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from record_access_audit.api.app import AppConfig, create_app
 from record_access_audit.clock import Clock
-from record_access_audit.demo import Demo
+from record_access_audit.demo import ACCOUNTS, DEFAULT_PASSWORD, Demo
 from record_access_audit.made_up.generate import generate
 from record_access_audit.model.client import Summariser
 
@@ -56,3 +56,9 @@ def demo_api(control_url: str, demo: Demo) -> TestClient:
     )
     app = create_app(config, clock=demo.clock, demo=demo)
     return TestClient(app, base_url=BASE, follow_redirects=False)
+
+
+def demo_log_in(client: TestClient, account: str) -> None:
+    """Logs in as the demo account, with its email and the demo password."""
+    login = {"email": ACCOUNTS[account], "password": DEFAULT_PASSWORD}
+    assert client.post("/api/demo/login", json=login).status_code == 200

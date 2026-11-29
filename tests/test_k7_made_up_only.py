@@ -12,7 +12,7 @@ from record_access_audit.demo import Demo, MadeUpOnlyError
 from record_access_audit.fhir.build import resources
 from record_access_audit.fhir.client import FhirServer
 from record_access_audit.made_up.generate import generate
-from tests.support.api import demo_api
+from tests.support.api import demo_api, demo_log_in
 from tests.support.demo import make_demo
 
 
@@ -67,7 +67,7 @@ def test_k7_the_administrators_read_in_the_demo_refuses_a_server_holding_anyone_
     other.open()
     try:
         client = demo_api(db_url, other)
-        client.post("/api/demo/enter/administrator")
+        demo_log_in(client, "administrator")
         refused = client.post("/api/run")
         assert refused.status_code == 502
         assert "P-901" in refused.json()["detail"]

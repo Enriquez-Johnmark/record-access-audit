@@ -5,7 +5,7 @@ import pytest
 from record_access_audit.clock import FixedClock
 from record_access_audit.demo import Demo, ResetRefusedError
 from record_access_audit.made_up.generate import TZ
-from tests.support.api import demo_api
+from tests.support.api import demo_api, demo_log_in
 
 
 def test_k6_a_reset_within_the_cooldown_is_refused_saying_when_the_next_is_possible(
@@ -37,7 +37,7 @@ def test_k6_the_reset_button_says_when_the_next_reset_is_possible_and_then_logs_
     demo: Demo, db_url: str, demo_clock: FixedClock
 ) -> None:
     client = demo_api(db_url, demo)
-    client.post("/api/demo/enter/privacy-officer")
+    demo_log_in(client, "privacy-officer")
     assert client.get("/api/demo").json()["reset"]["possible"] is False
     demo_clock.at += timedelta(minutes=7, seconds=30)
     refused = client.post("/api/demo/reset")
